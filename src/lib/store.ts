@@ -269,6 +269,25 @@ export async function hashesDoProcesso(processoId: string): Promise<Set<string>>
   const r = await fs().collection("movimentacoes").where("processo_id", "==", processoId).select("data_hora", "codigo", "descricao", "complemento").get();
   return new Set(r.docs.map((d) => hashGravado(d.data() as Movimentacao)));
 }
+/**
+ * Andamentos copiados à mão do jus.br (fonte "jusbr"). O texto do jus.br é diferente do DataJud
+ * (que usa a tabela do CNJ), então o hash não pega a repetição: o robô usa o DIA (UTC — é o dia que
+ * o jus.br mostra) pra reconhecer que o DataJud alcançou o que já tinha sido copiado.
+ */
+export async function movimentosJusbr(processoId: string): Promise<{ id: string; data_hora: string }[]> {
+  const r = await fs().collection("movimentacoes").where("processo_id", "==", processoId).where("fonte", "==", "jusbr").select("data_hora").get();
+  return r.docs.map((d) => ({ id: d.id, data_hora: String(d.get("data_hora")) }));
+}
+export async function excluirMovimentacoes(ids: string[]) {
+  return gravando(async () => {
+    const db = fs();
+    for (let i = 0; i < ids.length; i += 400) {
+      const batch = db.batch();
+      for (const id of ids.slice(i, i + 400)) batch.delete(db.collection("movimentacoes").doc(id));
+      await batch.commit();
+    }
+  });
+}
 export async function inserirMovimentacoes(
   processoId: string,
   movs: Omit<Movimentacao, "id" | "processo_id" | "created_at">[],

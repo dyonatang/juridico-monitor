@@ -89,15 +89,25 @@ export async function aplicarRemoto(processo: Processo, remoto: ProcessoRemoto, 
   const primeiraCarga = conhecidos.size === 0;
   const novas = remoto.movimentacoes.map((m) => ({ ...m, hash: hashMov(m) })).filter((m) => !conhecidos.has(m.hash));
 
+  // Dias já copiados à mão do jus.br: o andamento do DataJud desses dias é o MESMO ato com outro
+  // texto. Entra no lugar da cópia (que sai) e não vira alerta — senão cada cópia vira duplicata.
+  const copiasJusbr = fonte === "jusbr" || primeiraCarga ? [] : await store.movimentosJusbr(processo.id);
+  const dia = (iso: string) => iso.slice(0, 10);
+  const diasJusbr = new Set(copiasJusbr.map((m) => dia(m.data_hora)));
+
   const inseridas = await store.inserirMovimentacoes(
     processo.id,
     novas.map((m) => ({ data_hora: m.dataHora, codigo: m.codigo ?? null, descricao: m.descricao, complemento: m.complemento ?? null, fonte, hash: m.hash })),
   );
-  capa.total_movimentacoes = conhecidos.size + inseridas.length;
+  const diasAlcancados = new Set(inseridas.map((m) => dia(m.data_hora)).filter((d) => diasJusbr.has(d)));
+  const substituidas = copiasJusbr.filter((m) => diasAlcancados.has(dia(m.data_hora)));
+  if (substituidas.length) await store.excluirMovimentacoes(substituidas.map((m) => m.id));
+  capa.total_movimentacoes = conhecidos.size + inseridas.length - substituidas.length;
   const todasDatas = [...remoto.movimentacoes.map((m) => m.dataHora), processo.ultima_movimentacao_em ?? ""].filter(Boolean);
   if (todasDatas.length) capa.ultima_movimentacao_em = todasDatas.sort().at(-1);
   await store.atualizar("processos", processo.id, capa);
-  if (inseridas.length === 0) return 0;
+  const ineditas = inseridas.filter((m) => !diasJusbr.has(dia(m.data_hora)));
+  if (ineditas.length === 0) return inseridas.length;
 
   const rotulo = processo.descricao ? `${processo.descricao} (${processo.numero_formatado})` : processo.numero_formatado;
   if (primeiraCarga) {
@@ -114,7 +124,7 @@ export async function aplicarRemoto(processo: Processo, remoto: ProcessoRemoto, 
     ]);
   } else {
     await store.inserirAlertas(
-      inseridas.map((m) => ({
+      ineditas.map((m) => ({
         tipo: "nova_movimentacao" as const,
         processo_id: processo.id,
         documento_id: null,
