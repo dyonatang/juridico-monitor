@@ -7,6 +7,7 @@ import { logoutAction } from "@/app/auth-actions";
 import { NavLinks } from "./nav-links";
 import { BotaoBusca } from "./comando";
 import { TemaToggle } from "./tema-toggle";
+import { MenuMovel } from "./menu-movel";
 
 export async function Sidebar() {
   const [contagens, usuario, jar] = await Promise.all([
@@ -19,7 +20,9 @@ export async function Sidebar() {
   const iniciais = usuario?.nome.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("") || "?";
 
   return (
-    <aside className="side">
+    <>
+    <MenuMovel pendentes={pendentes} />
+    <aside className="side" id="menu-lateral">
       <Link href="/" className="brand">
         <div className="mark"><span>§</span></div>
         <div>
@@ -55,5 +58,6 @@ export async function Sidebar() {
         </div>
       </div>
     </aside>
+    </>
   );
 }
