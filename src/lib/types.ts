@@ -59,6 +59,8 @@ export type Processo = {
   ultimo_erro: string | null;
   /** Robô da manhã: última vez que o processo foi CONSULTADO no DataJud (deu certo ou não) — gira a fila. */
   ultima_tentativa_cnj?: string | null;
+  /** v2.4: última conferência manual pelo jus.br (skill /sincronizar-jusbr). */
+  ultimo_check_jusbr?: string | null;
   aviso_fonte?: string | null; // observação sobre a fonte que NÃO é erro (ex.: processo sigiloso, fora do DataJud)
   djen_check?: string | null; // última consulta bem-sucedida ao Diário de Justiça Eletrônico Nacional
   djen_erro?: string | null;

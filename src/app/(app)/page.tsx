@@ -25,104 +25,87 @@ const haQuanto = (iso: string) => {
   return h < 48 ? `há ${h}h` : `há ${Math.round(h / 24)} dias`;
 };
 
-// Uma rodada nunca passa de ~4 min (orçamento do cron); aberta há mais que isso = foi interrompida.
-const LIMITE_RODADA_MS = 6 * 60_000;
-// v2.3: andamentos de 10 em 10 min das 4h às 9h50 e das 19h às 22h50; publicações às 6h e 18h.
-// A maior pausa normal vai das 10h às 18h (~8h). Mais de 12h sem rodada = agendador parado.
-const LIMITE_SEM_RODADA_H = 12;
-// Mesmo valor de LIMITE_ATRASO_H em lib/sync.ts (duas janelas do robô seguidas sem verificar o processo).
-const ATRASO_H = 30;
+/*
+ * v2.4 (29/11/2026, a pedido do usuário): desde 17/11 o DataJud/CNJ recusa quase toda consulta do
+ * TJES/TJSP (0 andamentos novos em dias seguidos, 160+ recusas por dia) e o alarme vermelho dele
+ * passava a impressão de sistema quebrado. Quem trabalha de verdade:
+ *  - publicações do Diário (DJEN), automático às 6h e 18h — decisões e prazos no mesmo dia;
+ *  - conferência pelo jus.br, feita pelo Claude quando o usuário pede — andamentos em 1–2 dias.
+ * O DataJud ficou de reserva (5h e 20h), só para completar histórico, sem alarme.
+ */
+// Publicações rodam às 6h e 18h: mais de 14h sem passada = agendador parado.
+const LIMITE_DJEN_H = 14;
+// Conferência pelo jus.br: amarelo depois de uma semana.
+const LIMITE_JUSBR_DIAS = 7;
+// DataJud de reserva roda às 5h e 20h: mais de 36h sem nenhuma passada = agendador parado.
+const LIMITE_CNJ_H = 36;
 
-function StatusAtualizacao({ log }: { log: store.SyncLog | null }) {
-  if (!log) {
-    return (
-      <div className="sync-status warn">
-        <span className="icone">⚠️</span>
-        <div>
-          <div className="titulo">Nenhuma atualização registrada ainda</div>
-          <div className="linha">Clique em &quot;Sincronizar agora&quot; para fazer a primeira consulta aos tribunais.</div>
-        </div>
-      </div>
+const horasDesde = (iso: string) => (Date.now() - new Date(iso).getTime()) / 3_600_000;
+const tomPior = (a: string, b: string) => (a === "bad" || b === "bad" ? "bad" : a === "warn" || b === "warn" ? "warn" : "");
+
+function QuadroFontes({ djen, jusbr, cnj }: { djen: store.DjenLog | null; jusbr: store.ConferenciaJusbr | null; cnj: store.SyncLog | null }) {
+  // 1) Diário Oficial (automático)
+  let tomDjen = "";
+  let linhaDjen: React.ReactNode;
+  if (!djen) { tomDjen = "warn"; linhaDjen = "Ainda sem nenhuma consulta registrada."; }
+  else {
+    const h = horasDesde(djen.em);
+    if (h > LIMITE_DJEN_H) tomDjen = "bad";
+    else if (djen.erros.length) tomDjen = "warn";
+    linhaDjen = (
+      <>
+        Última consulta {haQuanto(djen.em)} ({fmtDataHora(djen.em)}) · {djen.consultados} processo(s) · {djen.novas} publicação(ões) nova(s)
+        {djen.erros.length > 0 && ` · ${djen.erros.length} erro(s)`}
+        {h > LIMITE_DJEN_H && <span className="alerta"> — o robô do Diário não roda há {Math.round(h)}h; pode estar parado.</span>}
+      </>
     );
   }
-  const det = (log.detalhes ?? {}) as { erros?: string[]; pendentes?: number; na_fila?: number; nao_verificados?: string[]; atrasados?: string[] };
-  const naFila = det.na_fila ?? 0;
-  const erros = det.erros ?? [];
-  const pendentes = det.pendentes ?? 0;
-  const naoVerificados = det.nao_verificados ?? [];
-  const atrasados = det.atrasados ?? [];
-  const aberta = !log.finalizado_em;
-  const emAndamento = aberta && Date.now() - new Date(log.iniciado_em).getTime() < LIMITE_RODADA_MS;
-  const interrompida = aberta && !emAndamento;
-  const quando = log.finalizado_em ?? log.iniciado_em;
-  const semRodadaH = (Date.now() - new Date(log.iniciado_em).getTime()) / 3_600_000;
 
-  // Sobrecarga do DataJud (429/504/resposta parcial/sem tempo) é passageira: em 14 dias até
-  // 09/11/2026 o TJES recusou a consulta em 19% das rodadas, e 25 de 40 vezes voltou na hora
-  // seguinte. Isso não é defeito do sistema — fica amarelo; vermelho só para o que pede ação.
-  const passageiro = (e: string) => /tentar de novo mais tarde|sem tempo para consultar nesta rodada|fica para a próxima/.test(e);
-  const soOscilacao = erros.length > 0 && erros.every(passageiro);
+  // 2) jus.br (conferência com o Claude)
+  let tomJus = "";
+  let linhaJus: React.ReactNode;
+  if (!jusbr) { tomJus = "warn"; linhaJus = "Nenhuma conferência registrada ainda."; }
+  else {
+    const dias = horasDesde(jusbr.em) / 24;
+    if (dias > LIMITE_JUSBR_DIAS) tomJus = "warn";
+    linhaJus = (
+      <>
+        Última conferência {haQuanto(jusbr.em)} ({fmtDataHora(jusbr.em).slice(0, 10)}) · {jusbr.processos.length} processo(s) conferido(s) ·{" "}
+        {jusbr.com_novidade.length ? `${jusbr.com_novidade.length} com novidade (${jusbr.novas} andamento(s))` : "nenhuma novidade"}
+        {dias > LIMITE_JUSBR_DIAS && <span className="alerta"> — já faz mais de uma semana: vale conferir de novo.</span>}
+      </>
+    );
+  }
 
-  let tom = "";
-  let icone = "✅";
-  let titulo = "Última atualização concluída sem erros";
-  if (emAndamento) { tom = "warn"; icone = "🔄"; titulo = "Atualização em andamento"; }
-  else if (interrompida) { tom = "bad"; icone = "⛔"; titulo = "A última atualização foi interrompida antes de terminar"; }
-  else if (soOscilacao) { tom = "warn"; icone = "🟡"; titulo = "Fonte do CNJ sobrecarregada nesta passada — o restante fica para a próxima"; }
-  else if (erros.length) { tom = "bad"; icone = "⚠️"; titulo = `Última atualização terminou com ${erros.length} erro(s)`; }
-  else if (pendentes > naFila) { tom = "warn"; icone = "🟡"; titulo = "Última atualização concluída em parte"; }
-  else if (naFila) { titulo = "Robô em andamento — consultando um processo por vez"; }
-  if (!emAndamento && atrasados.length) { tom = "bad"; icone = "⚠️"; titulo = `${atrasados.length} processo(s) sem verificação há mais de ${ATRASO_H} horas`; }
+  // 3) Base do CNJ (reserva, sem alarme)
+  const hCnj = cnj ? horasDesde(cnj.iniciado_em) : null;
+  const linhaCnj = !cnj
+    ? "Sem tentativas registradas."
+    : `Última tentativa ${haQuanto(cnj.iniciado_em)} · ${cnj.processos_verificados} verificado(s), ${cnj.erros} recusa(s) da fonte${hCnj! > LIMITE_CNJ_H ? " · o agendamento de reserva parece parado" : ""}.`;
+
+  const tom = tomPior(tomDjen, tomJus);
+  const icone = tom === "bad" ? "⚠️" : tom === "warn" ? "🟡" : "✅";
+  const titulo = tom === "bad" ? "Uma fonte automática parou — veja abaixo" : tom === "warn" ? "Fontes em dia, com um ponto de atenção" : "Fontes em dia";
 
   return (
-    <div className={`sync-status ${tom}`}>
+    <div className={`sync-status fontes ${tom}`}>
       <span className="icone">{icone}</span>
-      <div style={{ flex: 1 }}>
+      <div style={{ flex: 1, minWidth: 0 }}>
         <div className="titulo">{titulo}</div>
-        <div className="linha">
-          {emAndamento ? "Começou" : interrompida ? "Iniciada" : "Terminou"} {haQuanto(quando)} — {fmtDataHora(quando)}
-          <span className="hint"> · robô automático: andamentos das 4h às 10h e das 19h às 23h (um por vez) · publicações às 6h e 18h</span>
-        </div>
-        {!emAndamento && !interrompida && (
-          <div className="linha">
-            {log.processos_verificados} processo(s) verificado(s) · {log.novas_movimentacoes} andamento(s) novo(s) · {erros.length} erro(s)
-            {naFila > 0 && ` · ${naFila} na fila para as próximas passadas`}
-            {pendentes - naFila > 0 && ` · ${pendentes - naFila} ficaram pra próxima passada (a fonte estava lenta)`}
-          </div>
-        )}
-        {soOscilacao && !atrasados.length && !emAndamento && (
-          <div className="linha">
-            Normal: das 4h às 10h e das 19h às 23h o robô consulta o CNJ um processo por vez, a cada 10 minutos, e o que a fonte recusar entra de novo na
-            passada seguinte. Nada é perdido. Só preocupa se aparecer o aviso de {ATRASO_H} horas.
-          </div>
-        )}
-        {interrompida && (
-          <div className="linha">Nada foi perdido — a próxima rodada continua pelos processos que ficaram sem checar.</div>
-        )}
-        {semRodadaH > LIMITE_SEM_RODADA_H && (
-          <div className="alerta">
-            Nenhuma atualização nas últimas {Math.round(semRodadaH)} horas — o agendamento automático pode estar parado.
-          </div>
-        )}
-        {atrasados.length > 0 && (
-          <div className="alerta">
-            Sem verificação há mais de {ATRASO_H} horas: {atrasados.join(", ")}. Se persistir, a fonte do CNJ pode estar fora do ar para esse tribunal.
-          </div>
-        )}
-        {erros.length > 0 && (
-          <details>
-            <summary>Ver quais processos deram erro</summary>
-            <ul>
-              {erros.map((e, i) => <li key={i}>{e.length > 180 ? `${e.slice(0, 180)}…` : e}</li>)}
-            </ul>
-          </details>
-        )}
-        {naoVerificados.length > 0 && (
-          <details>
-            <summary>Ver quais processos ficaram pra próxima rodada ({naoVerificados.length})</summary>
-            <ul>{naoVerificados.map((n) => <li key={n}>{n}</li>)}</ul>
-          </details>
-        )}
+        <ul className="fontes-lista">
+          <li className={tomDjen}>
+            <b>Diário Oficial</b> <span className="hint">automático, 6h e 18h · decisões, intimações e prazos</span>
+            <div className="linha">{linhaDjen}</div>
+          </li>
+          <li className={tomJus}>
+            <b>jus.br</b> <span className="hint">conferência com o Claude · andamentos dos processos estaduais (TJES/TJSP)</span>
+            <div className="linha">{linhaJus}</div>
+          </li>
+          <li className="reserva">
+            <b>Base do CNJ (DataJud)</b> <span className="hint">reserva automática, 5h e 20h · instável desde 17/11, não precisa de ação</span>
+            <div className="linha">{linhaCnj}</div>
+          </li>
+        </ul>
       </div>
     </div>
   );
@@ -148,6 +131,8 @@ export default async function Painel() {
       store.movimentacoesPorDataDoAto(inicioGraficos()),
       ultimoRelatorio().catch(() => null),
       usuarioAtual().catch(() => null),
+      store.ultimoDjenLog().catch(() => null),
+      store.ultimaConferenciaJusbr().catch(() => null),
     ]);
   } catch (e) {
     return (
@@ -156,7 +141,7 @@ export default async function Painel() {
       </div>
     );
   }
-  const [processos, docs, alertas, movs, prazos, ultimoLog, movsGraf, relatorio, eu] = dados;
+  const [processos, docs, alertas, movs, prazos, ultimoLog, movsGraf, relatorio, eu, ultimoDjen, ultimaJusbr] = dados;
   const porId = new Map(processos.map((p) => [p.id, p]));
   const comErro = processos.filter((p) => p.ultimo_erro);
   const novosProc = alertas.filter((a) => a.tipo === "novo_processo").length;
@@ -246,7 +231,7 @@ export default async function Painel() {
         <Orbita nucleos={nucleos} nos={nos} />
       </section>
 
-      <StatusAtualizacao log={ultimoLog} />
+      <QuadroFontes djen={ultimoDjen} jusbr={ultimaJusbr} cnj={ultimoLog} />
 
       <div className="stats">
         <Stat href="/processos" label="Processos ativos" value={processos.length} sub={`em ${docs.length} CPFs/CNPJs · ${recentes7.size} com andamento na semana`} />

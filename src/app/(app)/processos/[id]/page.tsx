@@ -67,7 +67,8 @@ export default async function ProcessoDetalhe({ params }: { params: Promise<{ id
     ["Situação", p.situacao],
     ["Vínculo", doc ? doc.apelido || doc.nome : null],
     ["Origem", p.origem === "descoberto" ? "descoberto automaticamente" : "cadastro manual"],
-    ["Fonte", `${p.provider ?? "datajud"} · último check ${fmtDataHora(p.ultimo_check)}`],
+    ["Conferido no jus.br", p.ultimo_check_jusbr ? fmtDataHora(p.ultimo_check_jusbr) : "ainda não"],
+    ["Base do CNJ (reserva)", `${p.provider ?? "datajud"} · último check ${fmtDataHora(p.ultimo_check)}`],
   ];
 
   // Fase: a da ficha (mais detalhada) vale mais que a do relatório da carteira.

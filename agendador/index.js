@@ -10,6 +10,10 @@
  *    v2.3 (18/11/2026, a pedido do usuário): + janela da noite, das 19h às 22h50 (24 passadas) —
  *    de manhã o DataJud do TJES recusou quase tudo e às 19h35 respondeu bem. A recusa de um
  *    tribunal só adia os processos desse tribunal; os outros seguem na mesma passada.
+ *    v2.4 (29/11/2026, a pedido do usuário): desde 17/11 o DataJud recusa quase tudo do TJES/TJSP
+ *    (0 andamentos novos em dias seguidos). Virou RESERVA: 3 passadas às 5h e 3 às 20h (5h00/20/40 e
+ *    20h00/20/40), sem alarme. Os andamentos vêm da conferência pelo jus.br (skill do Claude) e as
+ *    decisões/prazos do robô de publicações abaixo.
  *  - roboPublicacoes → GET /api/cron/publicacoes (DJEN, texto das publicações) às 6h e 18h,
  *    passadas às :10, :30 e :50 (sem mudança: essa fonte não sobrecarrega).
  *
@@ -56,14 +60,15 @@ async function chamarRota(caminho) {
   return { json, corpo };
 }
 
-exports.roboAndamentos = onSchedule({ ...OPCOES, schedule: "*/10 4-9,19-22 * * *" }, async () => {
+exports.roboAndamentos = onSchedule({ ...OPCOES, schedule: "0,20,40 5,20 * * *" }, async () => {
   const { json, corpo } = await chamarRota("/api/cron/sync");
   if (json.nada) { logger.info("Robô de andamentos: nada pendente nesta janela"); return; }
   // Registro ERROR fica nos logs para diagnóstico (o e-mail é só o resumo semanal).
   // Atraso não relança a função (não adianta repetir já: a fonte está fora), só avisa.
   const atrasados = json.atrasados ?? [];
+  // v2.4: DataJud é reserva — atraso dele é esperado (CNJ instável) e não vira ERROR.
   if (atrasados.length) {
-    logger.error(`Processos sem verificação há mais de 30 horas: ${atrasados.length}`, { atrasados, corpo });
+    logger.info(`DataJud (reserva): ${atrasados.length} processo(s) sem verificação há mais de 30 horas`, { atrasados, corpo });
     return;
   }
   logger.info("Robô de andamentos concluído", { corpo });
@@ -122,19 +127,22 @@ exports.resumoSemanal = onSchedule(
 
     const fim = Date.now();
     const inicio = fim - HORAS_SEMANA * HORA;
-    const snap = await getFirestore()
-      .collection("sync_log")
-      .where("iniciado_em", ">=", new Date(inicio).toISOString())
-      .get();
-
-    const { problemas, resumo } = avaliarSemana(snap.docs.map((d) => d.data()), fim);
+    const db = getFirestore();
+    const desde = new Date(inicio).toISOString();
+    const [diario, conferencias, cnj] = await Promise.all([
+      db.collection("djen_log").where("em", ">=", desde).get(),
+      db.collection("conferencias_jusbr").orderBy("em", "desc").limit(1).get(),
+      db.collection("sync_log").where("iniciado_em", ">=", desde).get(),
+    ]);
+    const dadosDe = (snap) => snap.docs.map((d) => d.data());
+    const { problemas, resumo } = avaliarSemana({ diario: dadosDe(diario), conferencias: dadosDe(conferencias), cnj: dadosDe(cnj) }, fim);
     const dados = { periodo: `${new Date(inicio).toISOString()} a ${new Date(fim).toISOString()}`, ...resumo };
     if (problemas.length) {
       // write() em vez de error(): grava a mensagem limpa, sem o "Error:" e a pilha de chamadas.
       // O alerta extrai o texto depois do primeiro ": " (marcador `resumo` da política).
-      logger.write({ severity: "ERROR", message: `Jurídico Monitor — semana com problema na atualização: ${problemas.join("; ")}.`, ...dados });
+      logger.write({ severity: "ERROR", message: `Jurídico Monitor — semana pede atenção: ${problemas.join("; ")}.`, ...dados });
     } else {
-      logger.info("Jurídico Monitor — semana sem problemas na atualização.", dados);
+      logger.info("Jurídico Monitor — semana em dia (Diário automático ok e conferência pelo jus.br recente).", dados);
     }
   },
 );

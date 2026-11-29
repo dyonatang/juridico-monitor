@@ -196,6 +196,33 @@ Para cada processo, compare a "Data Último Movimento" do jus.br com o
    são só o meio de transporte pra essa sincronização pontual. `git status --short`
    deve voltar limpo depois.
 
+## Passo 6b — registrar a conferência (obrigatório, v2.4)
+
+Desde 29/11/2026 o jus.br é a **fonte principal** dos andamentos (o DataJud ficou só de reserva,
+5h e 20h, porque recusa quase tudo do TJES/TJSP desde 17/11). O painel mostra "Situação das
+fontes" com a data da última conferência e fica amarelo depois de 7 dias; o e-mail de segunda
+lembra quando passar disso. Por isso, ao final de TODA conferência — mesmo sem novidade — rode:
+
+```ts
+await store.registrarConferenciaJusbr({
+  processos: [/* numero_cnj (20 dígitos) de TODOS os processos comparados no jus.br, com ou sem novidade */],
+  com_novidade: [/* numero_cnj dos que tiveram andamento novo gravado */],
+  novas: /* total de andamentos inseridos */,
+});
+```
+
+Isso grava um registro em `conferencias_jusbr` e marca `ultimo_check_jusbr` em cada processo
+(aparece na ficha do processo como "Conferido no jus.br"). Não inclua processo que não apareceu
+na busca do jus.br (sigilosos como 0006102-64.2023 e 5049205-32.2025) — ele não foi conferido.
+Não mexa em `ultimo_check`: esse campo é do DataJud.
+
+Dica de busca (nov/2026): a busca por **Número do Processo** é a mais confiável — na tela inicial
+`/home` o campo já vem nesse modo; clique no campo, digite os 20 dígitos, clique em Buscar e leia
+a linha com a regex `\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}\s+\d{2}/\d{2}/\d{4}\s+\d{2}/\d{2}/\d{4}`
+(processo, ajuizamento, último movimento). A busca por CNPJ da Bar Staff não retorna nada, e os
+processos do TRT17 não aparecem no jus.br por CNPJ. Se `/consulta` ficar em "Carregando", abra a
+raiz do portal: se pedir login, peça ao usuário para logar (nunca logue por ele).
+
 ## Passo 7 — reportar pro usuário
 
 Feche as abas do Chrome que não precisar mais (deixe a de consulta principal aberta,

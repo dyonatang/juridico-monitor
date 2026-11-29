@@ -512,6 +512,39 @@ export function ultimoSyncLog(): Promise<SyncLog | null> {
   });
 }
 
+// --------------------------------------------------------------- Fontes (v2.4)
+/**
+ * Conferência manual pelo jus.br (skill /sincronizar-jusbr). Desde 17/11/2026 o DataJud recusa
+ * quase toda consulta do TJES/TJSP e o jus.br virou a fonte principal dos andamentos: cada
+ * conferência fica registrada aqui e marca `ultimo_check_jusbr` em cada processo conferido.
+ */
+export type ConferenciaJusbr = { id: string; em: string; processos: string[]; com_novidade: string[]; novas: number };
+export async function registrarConferenciaJusbr(c: { processos: string[]; com_novidade: string[]; novas: number; em?: string }) {
+  return gravando(async () => {
+    const db = fs();
+    const em = c.em ?? agora();
+    const batch = db.batch();
+    batch.set(db.collection("conferencias_jusbr").doc(), { em, processos: c.processos, com_novidade: c.com_novidade, novas: c.novas });
+    for (const id of c.processos) batch.update(db.collection("processos").doc(id), { ultimo_check_jusbr: em });
+    await batch.commit();
+  });
+}
+export function ultimaConferenciaJusbr(): Promise<ConferenciaJusbr | null> {
+  return lembrar("jusbr:ultima", async () => {
+    const r = await fs().collection("conferencias_jusbr").orderBy("em", "desc").limit(1).get();
+    return r.empty ? null : toObj<ConferenciaJusbr>(r.docs[0]);
+  });
+}
+/** Última passada do robô de publicações (DJEN) que de fato consultou processos. */
+export type DjenLog = { em: string; consultados: number; novas: number; erros: string[] };
+export function ultimoDjenLog(): Promise<DjenLog | null> {
+  return lembrar("djen:ultimo", async () => {
+    const r = await fs().collection("djen_log").orderBy("em", "desc").limit(8).get();
+    const d = r.docs.map((x) => x.data() as DjenLog).find((x) => x.consultados > 0);
+    return d ? { em: d.em, consultados: d.consultados, novas: d.novas ?? 0, erros: d.erros ?? [] } : null;
+  });
+}
+
 // --------------------------------------------------------------- Arquivos (PDFs importados)
 export async function salvarArquivo(a: Arquivo) {
   return gravando(async () => {
