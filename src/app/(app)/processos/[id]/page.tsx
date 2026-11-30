@@ -20,7 +20,7 @@ import { iaDisponivel } from "@/lib/explicador";
 import { CopiarTexto } from "@/components/copiar-texto";
 import { registrarAuditoria } from "@/lib/auditoria";
 import { usuarioAtual } from "@/lib/usuarios";
-import type { Movimentacao, PontoControvertido } from "@/lib/types";
+import type { Arquivo, Movimentacao, PontoControvertido } from "@/lib/types";
 import { fasesDoRelatorio, ultimoRelatorio } from "@/lib/relatorio";
 import { FASES, FASE_ROTULO, type Fase } from "@/lib/fases";
 import { Colunas } from "@/components/graficos";
@@ -236,35 +236,40 @@ export default async function ProcessoDetalhe({ params }: { params: Promise<{ id
         </div>
       </Card>
 
-      {arquivos.length > 0 && (
-        <Card title="Documentos importados" hint={String(arquivos.length)}>
-          <div className="card-b">
+      <Card title="Documentos do processo" hint={arquivos.length ? `${arquivos.length} · na íntegra` : "nenhum ainda"}>
+        <div className="card-b">
+          {arquivos.length === 0 ? (
+            <p className="hint">
+              As decisões, despachos e sentenças entram aqui na conferência pelo jus.br (peça ao Claude: /sincronizar-jusbr) ou pelo Importar PDF.
+            </p>
+          ) : (
             <ul className="feed">
-              {arquivos.map((a) => (
+              {ordenarArquivos(arquivos).map((a) => (
                 <li key={a.id} className="doc">
                   <span className="stripe" />
-                  <div>
-                    <span className="t">{a.analise?.tipo_documento ?? a.nome}</span>
+                  <div style={{ minWidth: 0 }}>
+                    <span className="t">{a.jusbr?.tipo ?? a.analise?.tipo_documento ?? a.nome}</span>
                     <span className="sub"> · {a.nome}</span>
                     {a.analise?.resumo && <div className="m">{a.analise.resumo}</div>}
                     {a.analise?.acao_recomendada && <div className="m" style={{ color: "var(--accent)" }}>⚠️ {a.analise.acao_recomendada}</div>}
-                    <div className="when">{fmtDataHora(a.created_at)}</div>
+                    <div className="when">
+                      {a.jusbr?.dataHoraJuntada ? `juntado em ${fmtData(a.jusbr.dataHoraJuntada)} · jus.br` : `importado em ${fmtDataHora(a.created_at)}`}
+                    </div>
                   </div>
-                  <a
-                    href={`/api/arquivos/${a.id}`}
-                    target="_blank"
-                    rel="noopener"
-                    className="btn sm"
-                    style={{ textDecoration: "none", flexShrink: 0 }}
-                  >
-                    Abrir PDF ↗
-                  </a>
+                  <div className="doc-acoes">
+                    <a href={`/api/arquivos/${a.id}`} target="_blank" rel="noopener" className="btn sm" style={{ textDecoration: "none" }}>
+                      Abrir ↗
+                    </a>
+                    <a href={`/api/arquivos/${a.id}?baixar=1`} className="btn sm" style={{ textDecoration: "none" }} download>
+                      Baixar
+                    </a>
+                  </div>
                 </li>
               ))}
             </ul>
-          </div>
-        </Card>
-      )}
+          )}
+        </div>
+      </Card>
 
       <Card
         title="Movimentações"
@@ -297,6 +302,12 @@ export default async function ProcessoDetalhe({ params }: { params: Promise<{ id
       </Card>
     </>
   );
+}
+
+/** Peças mais recentes primeiro, pela data de juntada (jus.br) ou de importação. */
+function ordenarArquivos(arquivos: Arquivo[]) {
+  const quando = (a: Arquivo) => a.jusbr?.dataHoraJuntada ?? a.created_at;
+  return [...arquivos].sort((x, y) => quando(y).localeCompare(quando(x)));
 }
 
 const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];

@@ -9,6 +9,7 @@ export type AcaoAuditoria =
   | "visualizou_processo"
   | "visualizou_documento"
   | "abriu_pdf"
+  | "baixou_arquivo"
   | "criou_processo"
   | "editou_processo"
   | "excluiu_processo"

@@ -104,8 +104,16 @@ export async function idsConhecidos(): Promise<Record<string, string[]>> {
   return out;
 }
 
-/** Recebe uma peça do jus.br: guarda, lê com IA, liga ao processo, gera alerta. */
-export async function ingerirDocumento(d: JusbrDocumento): Promise<{ id: string; novo: boolean; resumo: string | null }> {
+/**
+ * Recebe uma peça do jus.br: guarda, lê com IA, liga ao processo, gera alerta.
+ * Carga do histórico (v2.5): `{ alertar: false, analisar: false }` guarda só o arquivo na íntegra,
+ * sem disparar alerta nem gastar IA com peça antiga.
+ */
+export async function ingerirDocumento(
+  d: JusbrDocumento,
+  opts: { alertar?: boolean; analisar?: boolean } = {},
+): Promise<{ id: string; novo: boolean; resumo: string | null }> {
+  const { alertar = true, analisar = true } = opts;
   const numero = somenteDigitos(d.numero);
   const id = idArquivo(d.idCodex);
   const existente = await store.getArquivo(id);
@@ -125,14 +133,16 @@ export async function ingerirDocumento(d: JusbrDocumento): Promise<{ id: string;
   const ehPdf = mime.includes("pdf") || (bin ? bin.subarray(0, 4).toString() === "%PDF" : false);
 
   const ext = ehPdf ? "pdf" : mime.includes("html") ? "html" : "txt";
-  const nomeBase = (d.nome || `${d.tipo ?? "documento"}`).replace(/\.[a-z0-9]+$/i, "").replace(/[^\w.\- ()]/g, "_").slice(0, 80);
+  const nomeBase = (d.nome || `${d.tipo ?? "documento"}`).replace(/\.[a-z0-9]+$/i, "").replace(/[^\p{L}\p{N}.\- ()]/gu, "_").slice(0, 80);
   const caminho = `arquivos/${id}/${nomeBase}.${ext}`;
   const conteudoSalvo = bin ?? Buffer.from(texto, "utf8");
   await salvarArquivo(caminho, conteudoSalvo, ehPdf ? "application/pdf" : mime.includes("html") ? "text/html; charset=utf-8" : "text/plain; charset=utf-8");
 
   const avisos: string[] = [];
   let analise: Analise | null = null;
-  if (leitorIaDisponivel()) {
+  if (!analisar) {
+    // carga do histórico: sem leitura por IA
+  } else if (leitorIaDisponivel()) {
     try {
       const contexto = `Este documento é a peça "${d.tipo ?? d.nome}" do processo ${formatarCnj(numero)}${processo.descricao ? ` (${processo.descricao})` : ""}, juntada em ${d.dataHoraJuntada ?? "data não informada"}.`;
       analise = await analisarComClaude(ehPdf && bin ? { pdf: bin, contexto } : { texto, contexto });
@@ -153,7 +163,8 @@ export async function ingerirDocumento(d: JusbrDocumento): Promise<{ id: string;
     processos: [numero],
     resultado: [{ numero, numero_formatado: formatarCnj(numero), criado: false, novas: 0, erro: null }],
     analise,
-    texto_preview: texto.slice(0, 3000),
+    // CPF de terceiros não fica no texto pesquisável (o arquivo original segue íntegro, com acesso só por login).
+    texto_preview: texto.replace(/\d{3}\.\d{3}\.\d{3}-\d{2}/g, "[omitido]").slice(0, 3000),
     avisos,
     status: "ok",
     origem: "jusbr",
@@ -162,6 +173,7 @@ export async function ingerirDocumento(d: JusbrDocumento): Promise<{ id: string;
     created_at: store.agora(),
   };
   await store.salvarArquivo(arquivo);
+  if (!alertar) return { id, novo: true, resumo: analise?.resumo ?? null };
 
   const rotulo = processo.descricao ? `${processo.descricao} (${processo.numero_formatado})` : processo.numero_formatado;
   await store.inserirAlertas([

@@ -196,6 +196,31 @@ Para cada processo, compare a "Data Último Movimento" do jus.br com o
    são só o meio de transporte pra essa sincronização pontual. `git status --short`
    deve voltar limpo depois.
 
+## Passo 6a — trazer os documentos na íntegra para o sistema (v2.5)
+
+Com o usuário logado, a aba **Documentos** do jus.br lista todas as peças visíveis para ele
+(decisões, despachos, petições, certidões), no formato `<idCodex> - <tipo> - <nome>.<ext>`, agrupadas
+pela data de juntada. Cada peça vai para a ficha do processo ("Documentos do processo"), com botões
+Abrir e Baixar.
+
+1. Na aba Documentos, monte a lista do processo com JS (só texto curto, nunca o conteúdo):
+   `idCodex`, data de juntada (o cabeçalho do grupo acima do item) e tipo (o trecho depois do primeiro
+   " - "). Compare com as peças que o sistema já tem (`store.listarArquivosDoProcesso(numero)`, campo
+   `jusbr.idCodex`) e baixe só as que faltam.
+2. Para cada peça que falta: clique no nome (no texto, não no ícone) → espere o visualizador
+   carregar (mostra "Juntado em ..." e "N de M") → clique no ícone de download da barra do
+   visualizador (o 2º ícone, à esquerda do título). O Chrome salva direto em `Downloads`, sem diálogo.
+3. Escreva o manifesto JSON no scratchpad com o `Write`:
+   `[{ "idCodex": "111912395", "numero": "<20 dígitos>", "juntada": "2026-11-18", "tipo": "Decisão" }]`
+4. Importe: `npx tsx --env-file=.env.local scripts/importar-jusbr.mts <manifesto.json>`
+   (sem flags = histórico, sem alerta e sem IA; `--alertar` para peça nova que mereça alerta; `--analisar`
+   só com autorização, porque gasta API). Rodar de novo não duplica.
+5. Não apague nada da pasta Downloads do usuário sem pedir.
+
+O conteúdo do documento **não** passa pelo contexto (não use get_page_text para copiar HTML/PDF): o
+arquivo vai do Chrome para Downloads e do disco para o sistema. Para ler e resumir uma decisão, continue
+usando o passo 5.
+
 ## Passo 6b — registrar a conferência (obrigatório, v2.4)
 
 Desde 29/11/2026 o jus.br é a **fonte principal** dos andamentos (o DataJud ficou só de reserva,

@@ -20,8 +20,13 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
-          { key: "Content-Security-Policy", value: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'" },
         ],
+      },
+      {
+        // /api/arquivos/* define a própria CSP (v2.5): HTML do tribunal abre em sandbox; PDF não pode ter sandbox
+        // (o leitor de PDF do Chrome não abre com ela).
+        source: "/((?!api/arquivos/).*)",
+        headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'" }],
       },
     ];
   },

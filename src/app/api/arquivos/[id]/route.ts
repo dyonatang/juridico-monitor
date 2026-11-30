@@ -14,7 +14,15 @@ export const dynamic = "force-dynamic";
  * Usa usuarioAtual(): além da assinatura, confere no banco se o usuário continua ativo e se
  * a senha não foi trocada depois deste login.
  */
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+/** Tipo real do arquivo (v2.5: as peças do jus.br costumam ser HTML, não PDF). */
+function tipoDoArquivo(nome: string, mime?: string) {
+  const m = (mime ?? "").toLowerCase();
+  if (m.includes("html") || /\.html?$/i.test(nome)) return "text/html; charset=utf-8";
+  if (m.includes("text/plain") || /\.txt$/i.test(nome)) return "text/plain; charset=utf-8";
+  return "application/pdf";
+}
+
+export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   let usuario: string | null = null;
   if (process.env.DASHBOARD_USER && process.env.DASHBOARD_PASSWORD) {
     usuario = (await usuarioAtual())?.login ?? null;
@@ -23,13 +31,21 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params;
   const a = await store.getArquivo(id);
   if (!a) return NextResponse.json({ error: "não encontrado" }, { status: 404 });
-  await registrarAuditoria("abriu_pdf", { tipo: "arquivo", id: a.id, rotulo: a.nome }, usuario ?? undefined);
+  const baixar = req.nextUrl.searchParams.get("baixar") === "1";
+  await registrarAuditoria(baixar ? "baixou_arquivo" : "abriu_pdf", { tipo: "arquivo", id: a.id, rotulo: a.nome }, usuario ?? undefined);
   const bytes = await lerArquivo(a.storage_path);
-  return new NextResponse(new Uint8Array(bytes), {
-    headers: {
-      "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="${encodeURIComponent(a.nome)}"`,
-      "Cache-Control": "private, max-age=0",
-    },
-  });
+  const tipo = tipoDoArquivo(a.nome, a.mime);
+  const headers: Record<string, string> = {
+    "Content-Type": tipo,
+    "Content-Disposition": `${baixar ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(a.nome)}`,
+    "Cache-Control": "private, max-age=0",
+    "X-Content-Type-Options": "nosniff",
+  };
+  // HTML vindo do tribunal abre isolado: sem scripts, sem formulários, sem acesso à sessão do sistema.
+  // (o next.config deixa esta rota fora da CSP geral justamente para valer esta aqui)
+  const base = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'";
+  headers["Content-Security-Policy"] = tipo.startsWith("text/html")
+    ? `sandbox; default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; ${base}`
+    : base;
+  return new NextResponse(new Uint8Array(bytes), { headers });
 }

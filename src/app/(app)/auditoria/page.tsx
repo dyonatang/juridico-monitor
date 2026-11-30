@@ -9,7 +9,8 @@ export const dynamic = "force-dynamic";
 const ACAO_LABEL: Record<string, string> = {
   visualizou_processo: "Visualizou processo",
   visualizou_documento: "Visualizou CPF/CNPJ",
-  abriu_pdf: "Abriu PDF",
+  abriu_pdf: "Abriu documento",
+  baixou_arquivo: "Baixou documento",
   criou_processo: "Cadastrou processo",
   editou_processo: "Editou processo",
   gerou_relatorio: "Gerou relatório IA",

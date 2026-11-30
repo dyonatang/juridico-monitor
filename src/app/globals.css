@@ -607,3 +607,7 @@ td .link, td a.mono, .fase-grupo li a, .passos .det a, .destaque > a, .processo-
 .login-link { align-self: center; font-size: 13.5px; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; padding: 6px 4px; }
 .login-link:hover { color: var(--ink); }
 .login-form .msg-ok { line-height: 1.5; }
+
+/* v2.5 — documentos do processo: abrir e baixar lado a lado */
+.doc-acoes { display: flex; gap: 6px; flex-shrink: 0; align-items: flex-start; }
+@media (max-width: 640px) { .doc-acoes { flex-direction: column; } }
