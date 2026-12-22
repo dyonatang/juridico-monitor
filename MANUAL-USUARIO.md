@@ -65,7 +65,12 @@ Registro de quem visualizou ou alterou cada informação — processo, CPF/CNPJ,
 ## Perguntas comuns
 
 **O sistema atualiza sozinho?**
-Sim, automaticamente pela fonte gratuita (DataJud), algumas vezes ao dia. Só a comparação com o jus.br (que é mais rápido, mas exige login pessoal) é manual — veja a seção "Sincronizar com jus.br" acima.
+Em parte. São três fontes:
+- **Diário Oficial (DJEN)** — automático, às 6h e às 18h. Traz o texto de decisões, intimações e prazos, em geral no mesmo dia. Desde a versão 2.6 também procura, uma vez por dia, processos que citem o nome das empresas cadastradas e ainda não estejam no sistema (aparece como alerta "Possível processo novo") e olha os processos inativos (publicação nova em processo arquivado vira alerta).
+- **jus.br** — conferência manual, feita com o Claude quando você pede (exige o seu login). É a única fonte completa e em dia: petições, audiências marcadas e atos do cartório só aparecem por aqui.
+- **Base do CNJ (DataJud)** — reserva automática, às 5h e às 20h. Recusa a maior parte das consultas e costuma chegar com semanas de atraso. Se o CNJ trocar a chave de acesso dessa base, aparece um alerta na tela pedindo a atualização.
+
+O Diário não mostra tudo: um processo novo só é achado pelo nome depois da primeira publicação que cite a empresa, e só pelo nome de empresas (nome de pessoa traria homônimos). Citações e intimações das empresas chegam primeiro pelo Domicílio Judicial Eletrônico do CNJ, que este sistema não lê.
 
 **Posso confiar 100% nos dados?**
 Os dados vêm de fontes oficiais (DataJud/CNJ) ou de PDFs reais importados — nunca são inventados. Mesmo assim, esse sistema é uma ferramenta de apoio, não substitui acompanhamento por um advogado.

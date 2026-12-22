@@ -7,11 +7,18 @@
  * Limite medido: 20 consultas por minuto (cabeçalho X-RateLimit-Limit). Por isso a fila anda
  * devagar (1 consulta a cada 3,5 s) e, se o DJEN pedir pausa (429), a passada para e o resto
  * fica para a próxima — o agendador roda 3 passadas em cada janela (6h e 18h).
+ *
+ * v2.6 (22/12/2026), para depender menos da conferência manual pelo jus.br:
+ *  - busca por NOME das empresas monitoradas (CNPJ), uma vez por dia: processo que cita a empresa
+ *    e não está cadastrado vira alerta "possível processo novo" (os dois processos novos da Plaza
+ *    em 12/2026 só apareceram na busca manual por CNPJ no jus.br);
+ *  - os processos INATIVOS também são consultados, uma vez por dia: publicação nova em processo
+ *    arquivado vira alerta (o 5002824-39.2020 foi reativado em 02/12/2026 e nenhum robô viu).
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import * as store from "./store";
-import { fmtData } from "./format";
+import { fmtData, formatarCnj, somenteDigitos, validarCnj } from "./format";
 import { BASE, capaTexto, chamar, iaDisponivel, nossoLado } from "./explicador";
 import type { Processo, Publicacao } from "./types";
 import { fetchCnj } from "./cnj-fetch";
@@ -22,6 +29,12 @@ const POR_PAGINA = 100;
 const MAX_PAGINAS = 10;
 /** Já consultado há menos que isso = feito nesta janela (as passadas são de 20 em 20 min). */
 const JANELA_MS = 2 * 3_600_000;
+/** Processo inativo e busca por nome: uma vez por dia (20h cobre a janela das 6h do dia seguinte). */
+const JANELA_DIARIA_MS = 20 * 3_600_000;
+/** Primeira busca por nome de uma empresa: olha este tanto para trás. */
+const DIAS_PRIMEIRA_BUSCA_NOME = 45;
+/** Nome curto demais traria empresas demais — não é buscado. */
+const MIN_LETRAS_NOME = 8;
 /** Na primeira consulta de um processo, só gera alerta do que saiu nos últimos dias (o resto é histórico). */
 const DIAS_ALERTA_PRIMEIRA_CARGA = 15;
 /** Só explica com IA o que saiu nos últimos dias (histórico antigo fica só com o texto). */
@@ -45,7 +58,10 @@ type ItemDjen = {
   link?: string | null;
   ativo?: boolean;
   data_cancelamento?: string | null;
-  destinatarios?: { nome?: string }[] | null;
+  destinatarios?: { nome?: string; polo?: string }[] | null;
+  numero_processo?: string | null;
+  siglaTribunal?: string | null;
+  nomeClasse?: string | null;
 };
 
 /** CPF de terceiros que apareça no texto não é guardado. */
@@ -53,8 +69,10 @@ const semCpf = (t: string) => t.replace(/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g, "***.*
 /** Alguns tribunais mandam o texto com HTML (<br>, <a href>) — fica só o texto. */
 export const semHtml = (t: string) => t.replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ");
 
-async function buscarPagina(numero: string, pagina: number, desde?: string): Promise<{ count: number; items: ItemDjen[] }> {
-  const qs = new URLSearchParams({ numeroProcesso: numero, itensPorPagina: String(POR_PAGINA), pagina: String(pagina) });
+type FiltroDjen = { numeroProcesso: string } | { nomeParte: string };
+
+async function buscarPagina(filtro: FiltroDjen, pagina: number, desde?: string): Promise<{ count: number; items: ItemDjen[] }> {
+  const qs = new URLSearchParams({ ...filtro, itensPorPagina: String(POR_PAGINA), pagina: String(pagina) });
   if (desde) {
     qs.set("dataDisponibilizacaoInicio", desde);
     qs.set("dataDisponibilizacaoFim", diaBr(-1));
@@ -77,16 +95,68 @@ async function buscarPagina(numero: string, pagina: number, desde?: string): Pro
   return { count: j.count ?? 0, items: j.items ?? [] };
 }
 
-/** Todas as comunicações de um processo (desde a data indicada, se houver). */
-export async function consultarDjen(numeroCnj: string, desde?: string): Promise<ItemDjen[]> {
+async function consultarTodasAsPaginas(filtro: FiltroDjen, desde?: string): Promise<ItemDjen[]> {
   const todos: ItemDjen[] = [];
   for (let pagina = 1; pagina <= MAX_PAGINAS; pagina++) {
     if (pagina > 1) await espera(PAUSA_MS);
-    const { count, items } = await buscarPagina(numeroCnj, pagina, desde);
+    const { count, items } = await buscarPagina(filtro, pagina, desde);
     todos.push(...items);
     if (!items.length || todos.length >= count) break;
   }
   return todos;
+}
+
+/** Todas as comunicações de um processo (desde a data indicada, se houver). */
+export const consultarDjen = (numeroCnj: string, desde?: string) => consultarTodasAsPaginas({ numeroProcesso: numeroCnj }, desde);
+
+/** Comunicações em que o nome aparece como parte, de qualquer processo, desde a data indicada. */
+export const consultarDjenPorNome = (nome: string, desde: string) => consultarTodasAsPaginas({ nomeParte: nome }, desde);
+
+/** Nome sem acento, em maiúsculas e sem pontuação — para comparar nomes de partes. */
+export const normalizarNome = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+/** Nome da empresa sem o tipo societário no fim (LTDA, EIRELI, ME, EPP, S.A.). */
+export const nucleoDoNome = (s: string) => normalizarNome(s).replace(/( (LTDA|EIRELI|ME|EPP|SA|S A))+$/, "");
+
+export type Candidato = {
+  numero: string;
+  data: string;
+  tribunal: string | null;
+  orgao: string | null;
+  classe: string | null;
+  tipo: string | null;
+  polo: string | null;
+  outras_partes: string[];
+};
+
+/**
+ * Dos itens de uma busca por nome, os processos que ainda não conhecemos: um por número, com a
+ * publicação mais recente. Só conta o item em que o nome buscado está mesmo entre as partes.
+ */
+export function montarCandidatos(itens: ItemDjen[], nome: string, conhecidos: Set<string>): Candidato[] {
+  const alvo = nucleoDoNome(nome);
+  const porNumero = new Map<string, Candidato>();
+  for (const i of itens) {
+    if (i.ativo === false || i.data_cancelamento || !i.data_disponibilizacao) continue;
+    const numero = somenteDigitos(i.numero_processo ?? "");
+    if (numero.length !== 20 || !validarCnj(numero) || conhecidos.has(numero)) continue;
+    const partes = (i.destinatarios ?? []).filter((x) => x.nome?.trim());
+    const nossa = partes.find((x) => normalizarNome(x.nome!).includes(alvo));
+    if (!nossa) continue;
+    const data = i.data_disponibilizacao.slice(0, 10);
+    const anterior = porNumero.get(numero);
+    if (anterior && anterior.data >= data) continue;
+    porNumero.set(numero, {
+      numero,
+      data,
+      tribunal: i.siglaTribunal ?? null,
+      orgao: i.nomeOrgao ?? null,
+      classe: i.nomeClasse ?? null,
+      tipo: i.tipoDocumento || i.tipoComunicacao || null,
+      polo: nossa.polo ?? null,
+      outras_partes: [...new Set(partes.filter((x) => x !== nossa && !normalizarNome(x.nome!).includes(alvo)).map((x) => x.nome!.trim()))].slice(0, 4),
+    });
+  }
+  return [...porNumero.values()];
 }
 
 /** Converte para o formato do sistema, sem canceladas e sem repetidas (uma por destinatário). */
@@ -132,7 +202,75 @@ export type ResultadoPublicacoes = {
   erros: string[];
   /** true se o DJEN pediu pausa e a passada parou antes de terminar a fila. */
   pausado: boolean;
+  /** v2.6: processos não cadastrados achados pelo nome de uma empresa (viraram alerta). */
+  candidatos: number;
 };
+
+/**
+ * v2.6 — busca diária pelo nome das empresas monitoradas (CNPJ). Processo que cita a empresa e não
+ * está cadastrado (nem como inativo) vira UM alerta "possível processo novo"; o número fica em
+ * `descobertas_djen` para não avisar de novo. Não cadastra sozinho: pode ser outra empresa com
+ * nome parecido, e quem decide é o usuário. Nome de pessoa não é buscado (homônimos).
+ */
+async function descobrirPorNome(prazoFinal: number, r: ResultadoPublicacoes): Promise<number> {
+  const vencidos = (await store.listarDocumentos(true)).filter(
+    (d) => d.tipo === "CNPJ" && (!d.djen_nome_check || Date.now() - new Date(d.djen_nome_check).getTime() > JANELA_DIARIA_MS),
+  );
+  if (!vencidos.length) return 0;
+  const conhecidos = new Set((await store.listarProcessos()).map((p) => p.numero_cnj));
+  const db = store.fs();
+  let consultas = 0;
+  for (const d of vencidos) {
+    if (prazoFinal - Date.now() < 60_000) break;
+    const nomes = [...new Set([d.nome, ...(d.nomes_busca ?? [])].map((n) => n.trim()).filter((n) => nucleoDoNome(n).length >= MIN_LETRAS_NOME))];
+    const desde = d.djen_nome_check ? diaBr(7, new Date(d.djen_nome_check).getTime()) : diaBr(DIAS_PRIMEIRA_BUSCA_NOME);
+    const rotulo = d.apelido || d.nome;
+    try {
+      const candidatos = new Map<string, Candidato>();
+      for (const nome of nomes) {
+        if (consultas++ > 0) await espera(PAUSA_MS);
+        for (const c of montarCandidatos(await consultarDjenPorNome(nome, desde), nome, conhecidos)) {
+          const anterior = candidatos.get(c.numero);
+          if (!anterior || anterior.data < c.data) candidatos.set(c.numero, c);
+        }
+      }
+      for (const c of candidatos.values()) {
+        const ref = db.collection("descobertas_djen").doc(c.numero);
+        if ((await ref.get()).exists) continue;
+        await ref.set({ ...c, documento_id: d.id, em: store.agora() });
+        const polo = c.polo === "A" ? "no polo ativo (quem entrou com a ação)" : c.polo === "P" ? "no polo passivo (quem responde à ação)" : "como parte";
+        await store.inserirAlertas([
+          {
+            tipo: "novo_processo",
+            processo_id: null,
+            documento_id: d.id,
+            movimentacao_id: null,
+            titulo: `Possível processo novo: ${formatarCnj(c.numero)} (${rotulo})`,
+            mensagem: [
+              `${fmtData(c.data)} — ${rotulo} aparece ${polo} em uma publicação do Diário${c.tipo ? ` (${c.tipo})` : ""}.`,
+              [c.tribunal, c.orgao, c.classe].filter(Boolean).join(" · "),
+              c.outras_partes.length ? `Outras partes: ${c.outras_partes.join("; ")}.` : null,
+              "Este processo não está cadastrado. Confira se é mesmo a sua empresa (pode ser outra de nome parecido) e, se for, cadastre em Processos → Novo processo.",
+            ]
+              .filter(Boolean)
+              .join("\n"),
+          },
+        ]);
+        r.candidatos++;
+        r.alertas++;
+      }
+      await store.atualizar("documentos", d.id, { djen_nome_check: store.agora() });
+    } catch (e) {
+      if (e instanceof DjenLimite) {
+        r.pausado = true;
+        r.erros.push(`${e.message} — a busca por nome fica para a próxima passada`);
+        return consultas;
+      }
+      r.erros.push(`Busca por nome (${rotulo}): ${msg(e)}`);
+    }
+  }
+  return consultas;
+}
 
 /**
  * Uma passada do robô: consulta os processos ainda não consultados nesta janela (o mais
@@ -140,17 +278,18 @@ export type ResultadoPublicacoes = {
  */
 export async function sincronizarPublicacoes(opts: { orcamentoMs?: number } = {}): Promise<ResultadoPublicacoes> {
   const prazoFinal = Date.now() + (opts.orcamentoMs ?? 220_000);
-  const limite = Date.now() - JANELA_MS;
-  const processos = await store.listarProcessos({ apenasAtivos: true });
+  // v2.6: os inativos também entram, uma vez por dia e depois dos ativos.
+  const processos = await store.listarProcessos();
   const pendentes = processos
-    .filter((p) => !p.djen_check || new Date(p.djen_check).getTime() < limite)
-    .sort((a, b) => (a.djen_check ?? "").localeCompare(b.djen_check ?? ""));
+    .filter((p) => !p.djen_check || Date.now() - new Date(p.djen_check).getTime() > (p.ativo ? JANELA_MS : JANELA_DIARIA_MS))
+    .sort((a, b) => Number(b.ativo) - Number(a.ativo) || (a.djen_check ?? "").localeCompare(b.djen_check ?? ""));
 
-  const r: ResultadoPublicacoes = { pendentes: pendentes.length, consultados: 0, novas: 0, alertas: 0, explicadas: 0, erros: [], pausado: false };
-  for (let i = 0; i < pendentes.length; i++) {
+  const r: ResultadoPublicacoes = { pendentes: pendentes.length, consultados: 0, novas: 0, alertas: 0, explicadas: 0, erros: [], pausado: false, candidatos: 0 };
+  const consultasPorNome = await descobrirPorNome(prazoFinal, r);
+  for (let i = 0; i < pendentes.length && !r.pausado; i++) {
     const p = pendentes[i];
     if (prazoFinal - Date.now() < 20_000) break;
-    if (i > 0) await espera(PAUSA_MS);
+    if (i > 0 || consultasPorNome > 0) await espera(PAUSA_MS);
     const primeira = !p.djen_check;
     // Nas seguintes, olha 7 dias para trás do último check: cobre publicação que o DJEN indexou com atraso.
     const desde = primeira ? undefined : diaBr(7, new Date(p.djen_check!).getTime());
@@ -168,8 +307,8 @@ export async function sincronizarPublicacoes(opts: { orcamentoMs?: number } = {}
             documento_id: null,
             movimentacao_id: null,
             publicacao_id: x.id,
-            titulo: `Publicação no Diário: ${rotuloProc(p)}`,
-            mensagem: `${fmtData(x.data_disponibilizacao)} — ${x.tipo_documento || x.tipo_comunicacao || "Comunicação"}${x.orgao ? ` · ${x.orgao}` : ""}`,
+            titulo: `${p.ativo ? "Publicação no Diário" : "Publicação em processo inativo"}: ${rotuloProc(p)}`,
+            mensagem: `${fmtData(x.data_disponibilizacao)} — ${x.tipo_documento || x.tipo_comunicacao || "Comunicação"}${x.orgao ? ` · ${x.orgao}` : ""}${p.ativo ? "" : " · este processo está marcado como inativo: veja se deve voltar a ser acompanhado"}`,
           })),
         );
         r.alertas += alertar.length;

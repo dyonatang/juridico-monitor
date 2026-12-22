@@ -245,7 +245,11 @@ Dica de busca (nov/2026): a busca por **Número do Processo** é a mais confiáv
 `/home` o campo já vem nesse modo; clique no campo, digite os 20 dígitos, clique em Buscar e leia
 a linha com a regex `\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}\s+\d{2}/\d{2}/\d{4}\s+\d{2}/\d{2}/\d{4}`
 (processo, ajuizamento, último movimento). A busca por CNPJ da Bar Staff não retorna nada, e os
-processos do TRT17 não aparecem no jus.br por CNPJ. Se `/consulta` ficar em "Carregando", abra a
+processos do TRT17 não aparecem no jus.br por CNPJ — mas ABREM pelo número (conferido em
+18/12/2026) e entram na conferência como os outros. Para achar processo novo, busque por "CNPJ
+da Parte" cada empresa cadastrada e compare com o sistema, inclusive com os inativos (um
+processo arquivado pode ter sido reativado). Desde a v2.6 o robô do Diário também procura
+processo novo pelo nome das empresas, mas só depois da primeira publicação. Se `/consulta` ficar em "Carregando", abra a
 raiz do portal: se pedir login, peça ao usuário para logar (nunca logue por ele).
 
 ## Passo 7 — reportar pro usuário

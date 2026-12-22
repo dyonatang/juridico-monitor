@@ -11,6 +11,10 @@ export type DocumentoMonitorado = {
   provider_tracking_id: string | null;
   ultimo_check: string | null;
   ultimo_erro: string | null;
+  /** v2.6: outros nomes para a busca diária no Diário (ex.: razão social antiga da empresa). */
+  nomes_busca?: string[] | null;
+  /** v2.6: última busca por nome no Diário (DJEN) que deu certo. */
+  djen_nome_check?: string | null;
   created_at: string;
 };
 

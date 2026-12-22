@@ -79,8 +79,12 @@ function QuadroFontes({ djen, jusbr, cnj }: { djen: store.DjenLog | null; jusbr:
 
   // 3) Base do CNJ (reserva, sem alarme)
   const hCnj = cnj ? horasDesde(cnj.iniciado_em) : null;
+  // v2.6: o CNJ troca a chave pública de tempos em tempos (a última vez, em 09/12/2026, passou 12 dias sem aviso).
+  const chaveRecusada = !!(cnj?.detalhes as { chave_recusada?: boolean } | null)?.chave_recusada;
   const linhaCnj = !cnj
     ? "Sem tentativas registradas."
+    : chaveRecusada
+    ? `Última tentativa ${haQuanto(cnj.iniciado_em)} · o CNJ trocou a chave de acesso desta base: peça ao Claude para atualizar. As outras duas fontes não são afetadas.`
     : `Última tentativa ${haQuanto(cnj.iniciado_em)} · ${cnj.processos_verificados} verificado(s), ${cnj.erros} recusa(s) da fonte${hCnj! > LIMITE_CNJ_H ? " · o agendamento de reserva parece parado" : ""}.`;
 
   const tom = tomPior(tomDjen, tomJus);
@@ -94,7 +98,7 @@ function QuadroFontes({ djen, jusbr, cnj }: { djen: store.DjenLog | null; jusbr:
         <div className="titulo">{titulo}</div>
         <ul className="fontes-lista">
           <li className={tomDjen}>
-            <b>Diário Oficial</b> <span className="hint">automático, 6h e 18h · decisões, intimações e prazos</span>
+            <b>Diário Oficial</b> <span className="hint">automático, 6h e 18h · decisões, intimações e prazos · procura processo novo pelo nome das empresas</span>
             <div className="linha">{linhaDjen}</div>
           </li>
           <li className={tomJus}>
@@ -102,7 +106,7 @@ function QuadroFontes({ djen, jusbr, cnj }: { djen: store.DjenLog | null; jusbr:
             <div className="linha">{linhaJus}</div>
           </li>
           <li className="reserva">
-            <b>Base do CNJ (DataJud)</b> <span className="hint">reserva automática, 5h e 20h · instável desde 17/11, não precisa de ação</span>
+            <b>Base do CNJ (DataJud)</b> <span className="hint">reserva automática, 5h e 20h · instável e com semanas de atraso, não precisa de ação</span>
             <div className="linha">{linhaCnj}</div>
           </li>
         </ul>

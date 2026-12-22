@@ -1,7 +1,7 @@
 import * as store from "./store";
 import { formatarCnj, somenteDigitos, tribunalDoCnj, fmtDataHora } from "./format";
 import { datajud, provedorDeProcesso, type ProcessoRemoto } from "./providers";
-import type { ResultadoLote } from "./providers/datajud";
+import { DataJudChaveRecusada, PAGINA_CHAVE_CNJ, type ResultadoLote } from "./providers/datajud";
 import type { Processo } from "./types";
 import { notificarPendentes } from "./notify";
 import { hashMov } from "./movimento";
@@ -253,6 +253,7 @@ async function sincronizarViaDataJudEmLote(processos: Processo[], prazoFinal: nu
   };
 
   let sobrecargasSeguidas = 0;
+  let chaveRecusada = false;
   // Robô automático (v2.3, 18/11/2026): a recusa vale por tribunal. Se o DataJud do TJES recusa,
   // os outros processos do TJES ficam para a próxima passada, mas TRT17/TJSP seguem nesta.
   const recusados = new Set<string>();
@@ -288,6 +289,14 @@ async function sincronizarViaDataJudEmLote(processos: Processo[], prazoFinal: nu
       lote = await datajud.consultarLote(alias, lista.map((p) => p.numero_cnj), { prazoFinal });
       sobrecargasSeguidas = 0;
     } catch (e) {
+      if (e instanceof DataJudChaveRecusada) {
+        // v2.6: chave trocada pelo CNJ — vale para todos os tribunais, então a rodada para aqui.
+        chaveRecusada = true;
+        const resto = new Map<string, Processo[]>();
+        for (const [a, l] of lotes.slice(i)) resto.set(a, [...(resto.get(a) ?? []), ...l]);
+        for (const [a, l] of resto) deixarParaDepois(a, l, e.message);
+        break;
+      }
       sobrecargasSeguidas++;
       if (opts.umPorVez) recusados.add(alias);
       deixarParaDepois(alias, lista, e instanceof Error ? e.message : String(e));
@@ -318,7 +327,30 @@ async function sincronizarViaDataJudEmLote(processos: Processo[], prazoFinal: nu
   for (const [a, l] of puladosPorRecusa) {
     deixarParaDepois(a, l, "a fonte do CNJ recusou as últimas consultas — fica para a próxima rodada, sem insistir");
   }
-  return { verificados, novas, erros, pendentes, naoVerificados };
+  return { verificados, novas, erros, pendentes, naoVerificados, chaveRecusada };
+}
+
+export const TITULO_CHAVE_RECUSADA = "Base do CNJ (DataJud): chave de acesso recusada";
+/**
+ * v2.6: avisa na tela que o CNJ trocou a chave pública do DataJud — no máximo um alerta por
+ * semana. Em 09/12/2026 a troca passou 12 dias sem ninguém saber, porque o DataJud é reserva e
+ * os erros dele não geram alarme.
+ */
+export async function avisarChaveRecusada(): Promise<boolean> {
+  const limite = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const jaAvisou = await store.fs().collection("alertas").where("titulo", "==", TITULO_CHAVE_RECUSADA).get();
+  if (jaAvisou.docs.some((d) => String(d.get("created_at") ?? "") >= limite)) return false;
+  await store.inserirAlertas([
+    {
+      tipo: "erro",
+      processo_id: null,
+      documento_id: null,
+      movimentacao_id: null,
+      titulo: TITULO_CHAVE_RECUSADA,
+      mensagem: `O CNJ trocou a chave pública da base de andamentos (DataJud) e o robô de reserva parou de receber dados. O Diário Oficial e a conferência pelo jus.br continuam funcionando. Para voltar: peça ao Claude para atualizar a chave (a vigente fica em ${PAGINA_CHAVE_CNJ}).`,
+    },
+  ]);
+  return true;
 }
 
 /** Intercala os tribunais (TJES, TRT17, TJSP, TJES, ...) mantendo a ordem de cada um. */
@@ -353,7 +385,7 @@ async function sincronizarUmPorUm(processos: Processo[], prazoFinal: number) {
       erros.push(`${p.numero_formatado}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  return { verificados, novas, erros, pendentes: processos.length - tentados, naoVerificados: processos.slice(tentados).map((p) => p.numero_formatado) };
+  return { verificados, novas, erros, pendentes: processos.length - tentados, naoVerificados: processos.slice(tentados).map((p) => p.numero_formatado), chaveRecusada: false };
 }
 
 /**
@@ -418,7 +450,7 @@ export async function sincronizarTudo(opts: { orcamentoMs?: number; soPendentesD
   if (opts.porPassada) processos = todos.slice(0, opts.porPassada);
   const logId = await store.iniciarSyncLog();
 
-  let r: Omit<ResultadoSincronizacao, "atrasados"> = {
+  let r: Omit<ResultadoSincronizacao, "atrasados"> & { chaveRecusada?: boolean } = {
     verificados: 0, novas: 0, erros: [], pendentes: processos.length, naoVerificados: processos.map((p) => p.numero_formatado),
   };
   let atrasados: string[] = [];
@@ -452,13 +484,16 @@ export async function sincronizarTudo(opts: { orcamentoMs?: number; soPendentesD
       .filter((p) => !p.aviso_fonte)
       .filter((p) => pendentes.has(p.numero_formatado) && (!p.ultimo_check || new Date(p.ultimo_check).getTime() < limite))
       .map((p) => p.numero_formatado);
+    if (r.chaveRecusada) await avisarChaveRecusada().catch(() => false);
     const notificados = await notificarPendentes().catch(() => 0);
     await store.finalizarSyncLog(logId, {
       processos_verificados: r.verificados,
       novas_movimentacoes: r.novas,
       erros: r.erros.length,
-      detalhes: { erros: r.erros, notificados, pendentes: r.pendentes, na_fila: naFila.length, parcial: r.pendentes > 0, nao_verificados: r.naoVerificados, atrasados, explicados: explicacao.explicados, erros_explicacao: explicacao.erros },
+      detalhes: { erros: r.erros, notificados, chave_recusada: !!r.chaveRecusada, pendentes: r.pendentes, na_fila: naFila.length, parcial: r.pendentes > 0, nao_verificados: r.naoVerificados, atrasados, explicados: explicacao.explicados, erros_explicacao: explicacao.erros },
     });
   }
-  return { ...r, atrasados };
+  const { chaveRecusada: _chave, ...resultado } = r;
+  void _chave;
+  return { ...resultado, atrasados };
 }

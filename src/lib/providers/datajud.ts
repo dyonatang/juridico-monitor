@@ -9,8 +9,13 @@ import { fetchCnj } from "../cnj-fetch";
  *
  * A chave pública abaixo é a divulgada na wiki do CNJ; pode ser trocada
  * pela variável DATAJUD_API_KEY caso o CNJ a rotacione.
+ *
+ * v2.6 (22/12/2026): o CNJ trocou a chave em 09/12/2026 e o robô ficou 12 dias recebendo 401 sem
+ * ninguém ser avisado. Chave atualizada (lida em https://datajud-wiki.cnj.jus.br/api-publica/acesso
+ * em 21/12/2026) e, na próxima troca, o 401 vira DataJudChaveRecusada → alerta na tela (sync.ts).
  */
-const CHAVE_PUBLICA_CNJ = "cDZHYzlZa0JadVREZDJCendQbXY6SkJlTzNjLV9TRENyQk1RdnFKZGRQdw==";
+const CHAVE_PUBLICA_CNJ = "TXpyMllLSUJIOW84aDU4bldtY2M6ZnQxaTN0WkxRcENaanQzWU9aRGw2dw==";
+export const PAGINA_CHAVE_CNJ = "https://datajud-wiki.cnj.jus.br/api-publica/acesso";
 
 /** O DataJud às vezes manda "2025-08-14T..." (ISO) e às vezes "20250814150000" (só dígitos) — normaliza pros dois casos. */
 function normalizarDataAjuizamento(raw?: string): string | null {
@@ -42,6 +47,8 @@ export type ResultadoLote = {
 
 /** Erro passageiro da fonte (sobrecarga, timeout) — diferente de "o processo não existe lá". */
 export class DataJudIndisponivel extends Error {}
+/** O CNJ recusou a chave de acesso (401): a chave pública foi trocada. Não adianta repetir a consulta. */
+export class DataJudChaveRecusada extends Error {}
 
 type DataJudHit = {
   _id?: string;
@@ -158,6 +165,9 @@ export class DataJudProvider implements ProcessoProvider {
       }
       if (res.ok) return (await res.json()) as DataJudResposta;
       const texto = (await res.text()).slice(0, 200);
+      if (res.status === 401) {
+        throw new DataJudChaveRecusada(`DataJud ${alias} recusou a chave de acesso (401) — o CNJ trocou a chave pública; a vigente fica em ${PAGINA_CHAVE_CNJ}`);
+      }
       if (res.status !== 429 && res.status < 500) throw new Error(`DataJud ${alias} respondeu ${res.status}: ${texto}`);
       ultimoErro = `DataJud ${alias} respondeu ${res.status} (sobrecarga)`;
       const retryAfter = Number(res.headers.get("retry-after"));

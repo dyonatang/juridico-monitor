@@ -20,7 +20,8 @@ Acompanhamento processual do grupo: cadastra empresas, CPFs/CNPJs e processos, c
 
 | Fonte | Custo | O que faz | Limitação |
 |---|---|---|---|
-| DataJud (CNJ) | grátis | capa + movimentações de um processo **pelo número** | não busca por CPF/CNPJ; não mostra partes |
+| DataJud (CNJ) | grátis | capa + movimentações de um processo **pelo número** | não busca por CPF/CNPJ; não mostra partes; recusa boa parte das consultas e chega com semanas de atraso (medido em 12/2026); a chave pública muda sem aviso — a vigente fica em datajud-wiki.cnj.jus.br/api-publica/acesso |
+| DJEN (CNJ) | grátis | texto das publicações do Diário, por número do processo e por **nome da parte** (descoberta de processo novo, v2.6) | só o que é publicado: não traz petições nem atos do cartório |
 | Judit.io | pago | busca e monitora por CPF/CNPJ/CNJ, webhook | contratar em judit.io/planos-api |
 | Escavador | pago | idem, API v2 | contratar em escavador.com/business/api |
 
