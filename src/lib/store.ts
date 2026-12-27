@@ -463,6 +463,24 @@ export function listarPublicacoesDoProcesso(processoId: string): Promise<Publica
       .sort((a, b) => b.data_disponibilizacao.localeCompare(a.data_disponibilizacao) || desc(a, b)),
   );
 }
+/**
+ * v2.14 — dia (AAAA-MM-DD) da publicação mais recente de cada processo, para a lista de parados do
+ * painel: o robô do Diário não mexe em `ultima_movimentacao_em`. Lê só dois campos por documento
+ * e olha dois anos para trás (publicação mais velha que isso não muda quem é parado).
+ */
+export function ultimaPublicacaoPorProcesso(): Promise<Map<string, string>> {
+  const desde = somarDias(hojeEmBrasilia(), -730);
+  return lembrar(`ultpub:${desde}`, async () => {
+    const snap = await fs().collection("publicacoes").where("data_disponibilizacao", ">=", desde).select("processo_id", "data_disponibilizacao").get();
+    const ultima = new Map<string, string>();
+    for (const d of snap.docs) {
+      const processo = d.get("processo_id") as string | undefined;
+      const dia = d.get("data_disponibilizacao") as string | undefined;
+      if (processo && dia && dia > (ultima.get(processo) ?? "")) ultima.set(processo, dia);
+    }
+    return ultima;
+  });
+}
 /** Grava só as publicações que ainda não existem (id determinístico). Retorna as inéditas. */
 export async function inserirPublicacoes(itens: Omit<Publicacao, "created_at">[]): Promise<Publicacao[]> {
   if (!itens.length) return [];

@@ -19,6 +19,7 @@ const futuroEst = { data: "2027-01-20", descricao: "Contestar", estimado: true, 
 const futuroEstSemBase = { data: "2027-02-01", descricao: "Réplica", estimado: true, processo: "Ação cível —\n C x D", numero: "5000001-00.2026.8.08.0035" };
 // 06/04/2026 às 22h30 em Brasília: em UTC já é dia 07.
 const parado = { processo: "Execução — A x C", numero: "0000001-11.2018.8.08.0035", ultimo: "2026-04-07T01:30:00.000Z", dias: 265 };
+const paradoPub = { processo: null, numero: "0000002-22.2019.8.08.0035", ultimo: "2026-06-10", dias: 200, fonte: "publicacao" as const };
 
 eq("sem nada em aberto não há mensagem", mensagemParaAdvogado({ hojeISO: HOJE, vencidos: [], aConfirmar: [] }), null);
 eq("sem nada, com lista de parados vazia", mensagemParaAdvogado({ hojeISO: HOJE, vencidos: [], aConfirmar: [], parados: [] }), null);
@@ -81,6 +82,20 @@ eq(
 *Sem andamento registrado há mais tempo (1):*
 1. Processo 0000001-11.2018.8.08.0035 (Execução — A x C)
    Último andamento que tenho: 06/04/2026 (265 dias)
+
+Pode me dizer se há algo a fazer para os processos parados andarem? Obrigado.`,
+);
+
+eq(
+  "parado cuja última atividade é uma publicação do Diário",
+  mensagemParaAdvogado({ hojeISO: HOJE, vencidos: [], aConfirmar: [], parados: [parado, paradoPub] }),
+  `Olá! Segue o que está em aberto no meu controle dos processos, em 27/12/2026.
+
+*Sem andamento registrado há mais tempo (2):*
+1. Processo 0000001-11.2018.8.08.0035 (Execução — A x C)
+   Último andamento que tenho: 06/04/2026 (265 dias)
+2. Processo 0000002-22.2019.8.08.0035
+   Última publicação no Diário que tenho: 10/06/2026 (200 dias)
 
 Pode me dizer se há algo a fazer para os processos parados andarem? Obrigado.`,
 );

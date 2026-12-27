@@ -22,8 +22,10 @@ export type PrazoNaMensagem = {
 export type ParadoNaMensagem = {
   processo: string | null;
   numero: string;
-  ultimo: string; // data e hora do último andamento conhecido (ISO)
+  ultimo: string; // dia da última atividade conhecida (AAAA-MM-DD, ou data e hora ISO)
   dias: number;
+  /** "publicacao" quando a última atividade conhecida é uma publicação do Diário, e não um andamento. */
+  fonte?: "andamento" | "publicacao";
 };
 
 /**
@@ -76,7 +78,7 @@ export function mensagemParaAdvogado(e: { hojeISO: string; vencidos: PrazoNaMens
       [
         `*Sem andamento registrado há mais tempo (${parados.length}):*`,
         // fmtData com a data e hora inteiras: cortar em 10 letras daria o dia em UTC (um dia adiante à noite).
-        ...parados.map((p, i) => `${i + 1}. ${linhaProcesso(p)}\n   Último andamento que tenho: ${fmtData(p.ultimo)} (${p.dias} dias)`),
+        ...parados.map((p, i) => `${i + 1}. ${linhaProcesso(p)}\n   ${p.fonte === "publicacao" ? "Última publicação no Diário que tenho" : "Último andamento que tenho"}: ${fmtData(p.ultimo)} (${p.dias} dias)`),
       ].join("\n"),
     );
   }

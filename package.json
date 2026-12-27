@@ -9,6 +9,7 @@
     "teste:prazos": "npx tsx scripts/teste-prazos.mts",
     "teste:alertas": "npx tsx scripts/teste-alertas.mts",
     "teste:mensagem": "npx tsx scripts/teste-mensagem.mts",
+    "teste:parados": "npx tsx scripts/teste-parados.mts",
     "teste:andamento": "npx tsx scripts/teste-andamento.mts"
   },
   "dependencies": {

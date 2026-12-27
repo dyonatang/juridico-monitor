@@ -13,6 +13,7 @@ import { ehAlertaDeHistorico } from "@/lib/movimento";
 import { linhaDoAndamento } from "@/lib/andamento-texto";
 import { mensagemParaAdvogado } from "@/lib/mensagem-advogado";
 import { MensagemAdvogado } from "@/components/mensagem-advogado";
+import { DIAS_PARADO_MENSAGEM, processosParados, tempoParado } from "@/lib/parados";
 
 export const dynamic = "force-dynamic";
 
@@ -198,6 +199,8 @@ export default async function Painel() {
       usuarioAtual().catch(() => null),
       store.ultimoDjenLog().catch(() => null),
       store.ultimaConferenciaJusbr().catch(() => null),
+      // Se esta leitura falhar, a lista de parados sai só pelos andamentos (pior que o normal, mas o painel abre).
+      store.ultimaPublicacaoPorProcesso().catch(() => new Map<string, string>()),
     ]);
   } catch (e) {
     return (
@@ -206,7 +209,7 @@ export default async function Painel() {
       </div>
     );
   }
-  const [processos, docs, alertas, movsJanela, prazosAbertos, ultimoLog, relatorio, eu, ultimoDjen, ultimaJusbr] = dados;
+  const [processos, docs, alertas, movsJanela, prazosAbertos, ultimoLog, relatorio, eu, ultimoDjen, ultimaJusbr, ultimaPublicacao] = dados;
   const hojeISO = hojeEmBrasilia();
   const prazos = prazosAbertos.filter((x) => x.prazo.data >= hojeISO);
   // Passou da data e ninguém marcou como cumprido: fica à vista, o mais antigo primeiro (é o que
@@ -229,6 +232,19 @@ export default async function Painel() {
     aConfirmar: prazos.filter((x) => x.prazo.estimado).map(paraMensagem),
   });
   const blocoMensagem = textoAdvogado ? <MensagemAdvogado texto={textoAdvogado} /> : null;
+  // v2.14: processos sem atividade conhecida (andamento ou publicação) há mais de 3 meses e sem
+  // data marcada à frente, o mais parado primeiro.
+  const { parados, semDados } = processosParados(processos, hojeISO, ultimaPublicacao);
+  // A mensagem sobre os parados é separada da de prazos (senão os mesmos processos iriam em toda
+  // mensagem) e leva só os parados há mais de 6 meses.
+  const textoParados = mensagemParaAdvogado({
+    hojeISO,
+    vencidos: [],
+    aConfirmar: [],
+    parados: parados
+      .filter((x) => x.dias >= DIAS_PARADO_MENSAGEM)
+      .map((x) => ({ processo: x.processo.descricao, numero: x.processo.numero_formatado, ultimo: x.ultimo, dias: x.dias, fonte: x.fonte })),
+  });
   // Baixa dada nas últimas 24 horas: fica à vista com "Reabrir", para desfazer um clique errado.
   const umDiaAtras = new Date(Date.now() - 86_400_000).toISOString();
   const recemBaixados = podeAlterar
@@ -359,7 +375,12 @@ export default async function Painel() {
             sub={proximo ? `o próximo ${emQuantosDias(proximo.prazo.data, hojeISO).texto} (${fmtData(proximo.prazo.data)})` : "nenhum anotado"}
           />
         )}
-        <Stat href="/processos" label="Processos ativos" value={processos.length} sub={`${porProc.size} com novidade na semana`} />
+        <Stat
+          href="/processos"
+          label="Processos ativos"
+          value={processos.length}
+          sub={[`${porProc.size} com novidade na semana`, parados.length ? `${parados.length} sem andamento registrado há mais de 3 meses` : null].filter(Boolean).join(" · ")}
+        />
       </div>
 
       {(passados.length > 0 || recemBaixados.length > 0) && (
@@ -493,6 +514,45 @@ export default async function Painel() {
           )}
         </div>
       </Card>
+
+      {parados.length > 0 && (
+        <details className="painel-parados" id="parados">
+          <summary>
+            <b>{parados.length}</b> processo(s) sem andamento registrado há mais de 3 meses
+            <span className="abrir">ver lista</span>
+          </summary>
+          <p className="hint">
+            Conta desde o último andamento ou publicação do Diário que chegou ao sistema; processo com prazo ou audiência à frente não entra. Não quer dizer que algo esteja
+            errado: serve para perguntar ao advogado se há o que fazer para o processo andar.
+          </p>
+          <ul className="feed">
+            {parados.map(({ processo, ultimo, dias, fonte }) => (
+              <ItemLink key={processo.id} href={`/processos/${processo.id}`}>
+                <span className="stripe" style={{ background: "var(--line-strong)" }} />
+                <div>
+                  <Pill tone="neutral">há {tempoParado(dias)}</Pill>{" "}
+                  <Link href={`/processos/${processo.id}`} className="t link">{processo.descricao ?? processo.classe ?? processo.numero_formatado}</Link>
+                  <div className="when">{processo.numero_formatado} · {fonte === "publicacao" ? "última publicação no Diário em" : "último andamento em"} {fmtData(ultimo)}</div>
+                </div>
+                <span />
+              </ItemLink>
+            ))}
+          </ul>
+          {semDados.length > 0 && (
+            <p className="hint">
+              Fora desta lista: {semDados.length} processo(s) sem nenhum andamento gravado (segredo de justiça ou cadastro recente). Deles o sistema só recebe as publicações do
+              Diário; os andamentos, acompanhe com o advogado.
+            </p>
+          )}
+          {textoParados && (
+            <MensagemAdvogado
+              texto={textoParados}
+              rotulo="Mensagem para o advogado sobre os parados"
+              dica="Texto com os processos parados há mais de 6 meses e a data do último andamento de cada um."
+            />
+          )}
+        </details>
+      )}
 
       <Card title="Por empresa" actions={<Link href="/processos" className="btn sm">Ver todos os processos</Link>}>
         <div className="tablewrap">
