@@ -16,7 +16,14 @@ Existem dois perfis de usuário:
 
 ## Painel principal
 
-Mostra um resumo: quantos processos ativos, quantos CPFs/CNPJs monitorados, alertas pendentes e a última sincronização. O botão **"Sincronizar com jus.br"** abre o portal oficial do jus.br numa aba nova, pra você logar com sua própria conta gov.br — depois disso, peça no chat do Claude Code: `/sincronizar-jusbr` (veja o README, seção 9).
+Mostra só o que pede atenção, nesta ordem:
+- **Fontes** em uma linha ("Fontes em dia · Diário há 6h · jus.br há 2 dias"). Clique em "detalhes" para ver cada fonte; o quadro já abre sozinho se um robô parar.
+- **Três números**: alertas para ler, prazos e audiências anotados, processos ativos.
+- **Prazos e audiências**: os próximos, por data, com quantos dias faltam.
+- **O que mudou nos últimos 7 dias**: uma linha por processo com novidade, em linguagem simples e com o que fazer. Entram os atos da semana e os atos de até 14 dias que só chegaram ao sistema na semana (por exemplo, depois de uma conferência no jus.br).
+- **Por empresa**: quantos processos ativos cada uma tem e se há alerta para ler.
+
+Os gráficos saíram do painel (versão 2.7). A fase de cada processo e o termômetro de risco ficam na página **Relatório IA**; a classificação de risco de cada processo, na página do próprio processo. O botão **"Sincronizar com jus.br"** abre o portal oficial do jus.br numa aba nova, pra você logar com sua própria conta gov.br — depois disso, peça no chat do Claude Code: `/sincronizar-jusbr` (veja o README, seção 9).
 
 ## CPFs / CNPJs
 

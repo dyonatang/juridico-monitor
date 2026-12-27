@@ -611,3 +611,25 @@ td .link, td a.mono, .fase-grupo li a, .passos .det a, .destaque > a, .processo-
 /* v2.5 — documentos do processo: abrir e baixar lado a lado */
 .doc-acoes { display: flex; gap: 6px; flex-shrink: 0; align-items: flex-start; }
 @media (max-width: 640px) { .doc-acoes { flex-direction: column; } }
+
+/* ---------- v2.7: painel enxuto ---------- */
+.painel-topo { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+.painel-topo h1 { font-size: clamp(24px, 3vw, 32px); line-height: 1.1; }
+.painel-topo h1 .grad { background: linear-gradient(92deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.painel-topo .data { color: var(--ink-2); margin-top: 4px; font-size: 13.5px; }
+.painel-topo .data::first-letter { text-transform: uppercase; }
+.painel-topo .hero-acoes { margin-top: 0; }
+.sync-status.compacto { display: block; padding: 10px 16px; margin-bottom: 14px; }
+.sync-status.compacto > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; list-style: none; text-decoration: none; color: inherit; }
+.sync-status.compacto > summary::-webkit-details-marker { display: none; }
+.sync-status.compacto > summary .icone { font-size: 15px; }
+.sync-status.compacto > summary .linha, .sync-status.compacto > summary .alerta { margin-top: 0; }
+.sync-status.compacto > summary .abrir { margin-left: auto; font-size: 12px; color: var(--ink-3); text-decoration: underline; }
+.sync-status.compacto .fontes-lista { margin-top: 10px; }
+.briefing-linha { font-size: 13.5px; line-height: 1.5; color: var(--ink-2); margin: 0 2px 16px; }
+.briefing-linha .rot { font: 600 10.5px var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin-right: 8px; }
+.briefing-linha a { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.briefing-linha a:hover { text-decoration: underline; }
+.painel-erros { margin: 4px 2px 16px; font-size: 13px; }
+.painel-erros > summary { cursor: pointer; color: var(--ink-3); }
+.painel-erros .feed { margin-top: 6px; }
