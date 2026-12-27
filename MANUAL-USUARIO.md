@@ -18,8 +18,9 @@ Existem dois perfis de usuário:
 
 Mostra só o que pede atenção, nesta ordem:
 - **Fontes** em uma linha ("Fontes em dia · Diário há 6h · jus.br há 2 dias"). Clique em "detalhes" para ver cada fonte; o quadro já abre sozinho se um robô parar.
-- **Três números**: alertas para ler, prazos e audiências anotados, processos ativos.
-- **Prazos e audiências**: os próximos, por data, com quantos dias faltam. O que passou da data e não foi marcado como cumprido fica no topo, em vermelho, por 15 dias. O selo **estimado** quer dizer que a data foi calculada pelo sistema (veja "Prazos automáticos" abaixo).
+- **Três números**: alertas para ler, prazos e audiências anotados (vira **Para resolver** quando algum passou da data sem baixa), processos ativos.
+- **Para resolver** (versão 2.12): o que passou da data e ninguém marcou como cumprido. Fica ali até receber baixa; antes sumia sozinho depois de 15 dias. O botão **Cumprido** dá baixa sem abrir o processo (só para quem pode alterar). Clicou errado? A baixa das últimas 24 horas aparece logo abaixo com **Reabrir**; depois disso, reabra na página do processo. Prazo de processo pausado não aparece.
+- **Prazos e audiências**: os próximos, por data, com quantos dias faltam. O selo **estimado** quer dizer que a data foi calculada pelo sistema (veja "Prazos automáticos" abaixo).
 - **O que mudou nos últimos 7 dias**: uma linha por processo com novidade, em linguagem simples e com o que fazer. Entram os atos da semana e os atos de até 14 dias que só chegaram ao sistema na semana (por exemplo, depois de uma conferência no jus.br).
 - **Por empresa**: quantos processos ativos cada uma tem e se há alerta para ler.
 

@@ -526,7 +526,11 @@ td .link, td a.mono, .fase-grupo li a, .passos .det a, .destaque > a, .processo-
 .pill { max-width: 100%; }
 .pill.neutral { white-space: normal; }
 .feed li > div { min-width: 0; overflow-wrap: anywhere; }
-.feed li > .btn { align-self: start; } /* não estica na altura da linha */
+.feed li > .btn, .feed li > form.acao { align-self: start; } /* não estica na altura da linha */
+/* v2.12: baixas das últimas 24 h no painel, com "Reabrir" */
+.baixas { list-style: none; margin: 10px 0 0; padding: 0; font-size: 12.5px; color: var(--ink-2); }
+.baixas li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 6px 0; border-top: 1px dashed var(--line); }
+.baixas li > span { min-width: 0; overflow-wrap: anywhere; }
 .stats.tres { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 560px) {
   .stats.tres { grid-template-columns: minmax(0, 1fr); }
@@ -534,8 +538,8 @@ td .link, td a.mono, .fase-grupo li a, .passos .det a, .destaque > a, .processo-
   .stat .lbl { letter-spacing: 0.04em; font-size: 10.5px; }
   .orbita .cabeca span { display: none; }
   /* no celular o botão do arquivo desce para baixo do texto */
-  .feed li:has(> .btn) { grid-template-columns: 4px minmax(0, 1fr); }
-  .feed li > .btn { grid-column: 2; justify-self: start; }
+  .feed li:has(> .btn), .feed li:has(> form.acao) { grid-template-columns: 4px minmax(0, 1fr); }
+  .feed li > .btn, .feed li > form.acao { grid-column: 2; justify-self: start; }
 }
 /* menu lateral: a etiqueta "novo" não divide o espaço com o rótulo */
 .nav a .rot { white-space: nowrap; }

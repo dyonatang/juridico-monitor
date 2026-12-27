@@ -4,7 +4,7 @@ import { fmtData, fmtDataHora, hojeEmBrasilia } from "@/lib/format";
 import { Card, Stat, Pill, SubmitButton } from "@/components/ui";
 import { ItemLink, RowLink } from "@/components/row-link";
 import { SyncButton } from "@/components/sync-button";
-import { marcarLidoAction, sincronizarTudoAction } from "@/app/actions";
+import { marcarLidoAction, marcarPrazoCumpridoAction, sincronizarTudoAction } from "@/app/actions";
 import { vinculos } from "@/lib/painel-dados";
 import { ultimoRelatorio } from "@/lib/relatorio";
 import { usuarioAtual } from "@/lib/usuarios";
@@ -146,8 +146,12 @@ const emQuantosDias = (data: string, hojeISO: string) => {
  */
 const JANELA_ATO_DIAS = 14;
 
-/** Prazo que passou da data sem ser marcado como cumprido continua no painel por estes dias. */
-const DIAS_PRAZO_PASSADO = 15;
+/**
+ * v2.12: prazo que passou da data fica em "Para resolver" até alguém dar baixa. Antes saía do
+ * painel depois de 15 dias, cumprido ou não, e em 27/12/2026 três tinham sumido assim (uma parcela
+ * de acordo, uma audiência e um prazo de provas). O número é só um teto de segurança (10 anos).
+ */
+const DIAS_PRAZO_PASSADO = 3650;
 
 const haQuantosDias = (data: string, hojeISO: string) => {
   const n = -emQuantosDias(data, hojeISO).n;
@@ -203,8 +207,16 @@ export default async function Painel() {
   const [processos, docs, alertas, movsJanela, prazosAbertos, ultimoLog, relatorio, eu, ultimoDjen, ultimaJusbr] = dados;
   const hojeISO = hojeEmBrasilia();
   const prazos = prazosAbertos.filter((x) => x.prazo.data >= hojeISO);
-  // Passou da data e ninguém marcou como cumprido: fica à vista, o mais recente primeiro.
-  const passados = prazosAbertos.filter((x) => x.prazo.data < hojeISO).reverse();
+  // Passou da data e ninguém marcou como cumprido: fica à vista, o mais antigo primeiro (é o que
+  // está há mais tempo sem resposta).
+  const passados = prazosAbertos.filter((x) => x.prazo.data < hojeISO);
+  // Só quem pode alterar vê o botão de dar baixa (a ação confere de novo no servidor).
+  const podeAlterar = eu?.papel === "admin";
+  // Baixa dada nas últimas 24 horas: fica à vista com "Reabrir", para desfazer um clique errado.
+  const umDiaAtras = new Date(Date.now() - 86_400_000).toISOString();
+  const recemBaixados = podeAlterar
+    ? processos.flatMap((processo) => (processo.proximos_prazos ?? []).filter((prazo) => (prazo.cumprido_em ?? "") >= umDiaAtras).map((prazo) => ({ prazo, processo })))
+    : [];
   // "Mudou na semana" = ato dos últimos 7 dias OU ato recente que só entrou no sistema nos últimos 7
   // dias (a conferência do jus.br é semanal; só pela data do ato, o que ela traz ficaria de fora).
   // O teto de JANELA_ATO_DIAS barra cargas de histórico e repetições tardias da base do CNJ.
@@ -314,42 +326,84 @@ export default async function Painel() {
           tone={alertas.length ? "alert" : "ok"}
           sub={alertas.length === 0 ? "tudo lido" : novosProc ? `${novosProc} de processo novo` : "andamentos e publicações"}
         />
-        <Stat
-          href="#prazos"
-          label="Prazos e audiências"
-          value={prazos.length}
-          tone={passados.length ? "alert" : undefined}
-          sub={[passados.length ? `${passados.length} passou(aram) da data` : null, proximo ? `o próximo ${emQuantosDias(proximo.prazo.data, hojeISO).texto} (${fmtData(proximo.prazo.data)})` : passados.length ? null : "nenhum anotado"].filter(Boolean).join(" · ")}
-        />
+        {passados.length > 0 ? (
+          <Stat
+            href="#resolver"
+            label="Para resolver"
+            value={passados.length}
+            tone="alert"
+            sub={[passados.length === 1 ? "passou da data, sem baixa" : "passaram da data, sem baixa", proximo ? `próxima data ${emQuantosDias(proximo.prazo.data, hojeISO).texto}` : null].filter(Boolean).join(" · ")}
+          />
+        ) : (
+          <Stat
+            href="#prazos"
+            label="Prazos e audiências"
+            value={prazos.length}
+            sub={proximo ? `o próximo ${emQuantosDias(proximo.prazo.data, hojeISO).texto} (${fmtData(proximo.prazo.data)})` : "nenhum anotado"}
+          />
+        )}
         <Stat href="/processos" label="Processos ativos" value={processos.length} sub={`${porProc.size} com novidade na semana`} />
       </div>
+
+      {(passados.length > 0 || recemBaixados.length > 0) && (
+        <section id="resolver">
+          <Card title="Para resolver" hint="passou da data e ninguém deu baixa">
+            <div className="card-b">
+              {passados.length === 0 && <p className="empty">Nada vencido em aberto.</p>}
+              <ul className="feed">
+                {passados.map(({ prazo, processo }) => (
+                  <ItemLink key={`${processo.id}:${prazo.id}`} href={`/processos/${processo.id}`}>
+                    <span className="stripe" style={{ background: "var(--bad)" }} />
+                    <div>
+                      <b>{fmtData(prazo.data)}</b> <Pill tone="bad">{haQuantosDias(prazo.data, hojeISO)}</Pill>{" "}
+                      {prazo.estimado && <><Pill tone="warn">estimado</Pill>{" "}</>}
+                      <span className="t">{processo.descricao ?? processo.numero_formatado}</span>
+                      <div className="m">{prazo.descricao}</div>
+                      <div className="when">
+                        <Link href={`/processos/${processo.id}`} className="link">{processo.numero_formatado}</Link>
+                        {prazo.estimado && " · data calculada pelo sistema, confirme com o advogado"}
+                      </div>
+                    </div>
+                    {podeAlterar ? (
+                      <form className="acao" action={marcarPrazoCumpridoAction.bind(null, processo.id, prazo.id, true)}>
+                        <SubmitButton tone="sm">Cumprido</SubmitButton>
+                      </form>
+                    ) : (
+                      <span />
+                    )}
+                  </ItemLink>
+                ))}
+              </ul>
+              {recemBaixados.length > 0 && (
+                <ul className="baixas">
+                  {recemBaixados.map(({ prazo, processo }) => (
+                    <li key={`${processo.id}:${prazo.id}`}>
+                      <span>
+                        Baixa dada: <b>{fmtData(prazo.data)}</b> · {prazo.descricao} <span className="hint">({processo.descricao ?? processo.numero_formatado})</span>
+                      </span>
+                      <form action={marcarPrazoCumpridoAction.bind(null, processo.id, prazo.id, false)}>
+                        <SubmitButton tone="sm">Reabrir</SubmitButton>
+                      </form>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </Card>
+        </section>
+      )}
 
       <section id="prazos">
         <Card title="Prazos e audiências" hint="os próximos, por data">
           <div className="card-b">
-            {prazos.length === 0 && passados.length === 0 && (
-              <p className="empty">Nenhum prazo ou audiência anotado. O sistema anota os que saem no Diário; os outros você anota na página do processo.</p>
+            {prazos.length === 0 && (
+              <p className="empty">Nenhum prazo ou audiência à frente. O sistema anota os que saem no Diário; os outros você anota na página do processo.</p>
             )}
             <ul className="feed">
-              {passados.map(({ prazo, processo }) => (
-                <ItemLink key={prazo.id} href={`/processos/${processo.id}`}>
-                  <span className="stripe" style={{ background: "var(--bad)" }} />
-                  <div>
-                    <b>{fmtData(prazo.data)}</b> <Pill tone="bad">{haQuantosDias(prazo.data, hojeISO)}</Pill>{" "}
-                    {prazo.estimado && <><Pill tone="warn">estimado</Pill>{" "}</>}
-                    <span className="t">{processo.descricao ?? processo.numero_formatado}</span>
-                    <div className="m">{prazo.descricao}</div>
-                    <div className="when">
-                      <Link href={`/processos/${processo.id}`} className="link">{processo.numero_formatado}</Link> · já resolveu? Abra o processo e marque como cumprido.
-                    </div>
-                  </div>
-                  <span />
-                </ItemLink>
-              ))}
               {prazos.slice(0, 8).map(({ prazo, processo }) => {
                 const falta = emQuantosDias(prazo.data, hojeISO);
                 return (
-                  <ItemLink key={prazo.id} href={`/processos/${processo.id}`}>
+                  <ItemLink key={`${processo.id}:${prazo.id}`} href={`/processos/${processo.id}`}>
                     <span className="stripe" style={{ background: falta.n <= 7 ? "var(--warn)" : "var(--accent)" }} />
                     <div>
                       <b>{fmtData(prazo.data)}</b> <Pill tone={falta.n <= 7 ? "warn" : "neutral"}>{falta.texto}</Pill>{" "}

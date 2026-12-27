@@ -204,7 +204,8 @@ export type PrazoComProcesso = { prazo: Prazo; processo: Processo };
 /**
  * Prazos/audiências em aberto de todos os processos ativos, ordenados por data (mais próximo
  * primeiro). Cumprido não entra. `diasVencidos` traz também os que já passaram há até N dias e
- * ninguém marcou como cumprido (o painel mostra à parte, para não sumirem sem ninguém ver).
+ * ninguém marcou como cumprido (o painel mostra à parte, para não sumirem sem ninguém ver); esses
+ * vêm todos, sem contar para o `limite`.
  */
 export async function listarProximosPrazos(limite = 10, diasVencidos = 0): Promise<PrazoComProcesso[]> {
   const processos = await listarProcessos({ apenasAtivos: true });
@@ -217,7 +218,10 @@ export async function listarProximosPrazos(limite = 10, diasVencidos = 0): Promi
     }
   }
   todos.sort((a, b) => a.prazo.data.localeCompare(b.prazo.data));
-  return todos.slice(0, limite);
+  // v2.12: o limite vale só para os que ainda vão vencer. Os vencidos vêm primeiro na ordem; se
+  // entrassem na conta, muitos vencidos sem baixa tirariam os prazos futuros da tela.
+  const vencidos = todos.filter((x) => x.prazo.data < hoje);
+  return [...vencidos, ...todos.filter((x) => x.prazo.data >= hoje).slice(0, limite)];
 }
 /**
  * v2.8 — altera a lista de prazos de um processo dentro de uma transação: o robô e o usuário podem

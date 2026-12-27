@@ -148,11 +148,16 @@ export async function excluirPrazoAction(id: string, prazoId: string) {
 export async function marcarPrazoCumpridoAction(id: string, prazoId: string, cumprido: boolean) {
   const eu = await exigirAdmin();
   const quando = store.agora();
-  const mudou = await store.alterarPrazos(id, (atuais) =>
-    atuais.some((pr) => pr.id === prazoId) ? atuais.map((pr) => (pr.id === prazoId ? { ...pr, cumprido_em: cumprido ? quando : null } : pr)) : null,
-  );
+  let qual = "";
+  const mudou = await store.alterarPrazos(id, (atuais) => {
+    const alvo = atuais.find((pr) => pr.id === prazoId);
+    if (!alvo) return null;
+    // v2.12: a baixa agora também é dada no painel, com um clique; a auditoria diz QUAL prazo.
+    qual = `${fmtData(alvo.data)} — ${alvo.descricao}`.slice(0, 160);
+    return atuais.map((pr) => (pr.id === prazoId ? { ...pr, cumprido_em: cumprido ? quando : null } : pr));
+  });
   if (!mudou) return;
-  await registrarAuditoria("editou_processo", { tipo: "processo", id, rotulo: cumprido ? "marcou prazo como cumprido" : "reabriu prazo" }, eu.login);
+  await registrarAuditoria("editou_processo", { tipo: "processo", id, rotulo: `${cumprido ? "marcou prazo como cumprido" : "reabriu prazo"}: ${qual}` }, eu.login);
   revalidatePath(`/processos/${id}`);
   tudo();
 }
