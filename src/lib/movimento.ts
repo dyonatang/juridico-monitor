@@ -5,14 +5,55 @@ import { fmtData } from "./format";
 export const semPrefixoDeGrau = (descricao: string) => descricao.replace(/^\[[A-Z0-9]{1,4}\] /, "");
 
 /**
+ * O complemento com as partes em ordem fixa. A base do CNJ manda as mesmas partes ora numa ordem,
+ * ora na outra ("Juiz(a): dirigida_por; designada: situacao_da_audiencia" e o inverso). Complemento
+ * de uma parte só, ou vazio, sai igual ao que entrou.
+ */
+export const complementoOrdenado = (complemento: string | null | undefined) => (complemento ?? "").split("; ").sort().join("; ");
+
+/**
  * Identidade de um andamento. O prefixo de grau fica de fora: o DataJud às vezes devolve 1 e às
  * vezes 2 registros do mesmo processo (G1 + JE, p.ex.), e com o prefixo na conta o mesmo andamento
- * virava "novo" a cada variação — gerava duplicatas e alertas falsos.
+ * virava "novo" a cada variação — gerava duplicatas e alertas falsos. Desde a v2.10 a ordem das
+ * partes do complemento também fica de fora (10 andamentos do 0001331-69 entraram duas vezes em
+ * 22/12/2026 por isso). Para complemento de uma parte só a identidade é a mesma de antes, então
+ * nada do que já está gravado vira "novo".
  */
 export const hashMov = (m: { dataHora: string; codigo?: number | null; descricao: string; complemento?: string | null }) =>
   createHash("sha256")
-    .update(`${m.dataHora}|${m.codigo ?? ""}|${semPrefixoDeGrau(m.descricao)}|${m.complemento ?? ""}`)
+    .update(`${m.dataHora}|${m.codigo ?? ""}|${semPrefixoDeGrau(m.descricao)}|${complementoOrdenado(m.complemento)}`)
     .digest("hex");
+
+/** Descrição dada ao movimento que o CNJ publica sem nome (ver montarRemoto em providers/datajud.ts). */
+export const DESCRICAO_SEM_NOME = "Andamento sem descrição no CNJ (consulte o jus.br)";
+export const semNomeNoCnj = (descricao: string) => semPrefixoDeGrau(descricao).startsWith("Andamento sem descrição no CNJ");
+
+/**
+ * Tira o andamento SEM NOME que repete um andamento COM nome do mesmo instante. O CNJ às vezes
+ * manda o mesmo ato duas vezes, uma com nome e código e outra sem nada (em geral um registro por
+ * grau); 11 casos gravados em 27/12/2026. Só sai o sem-nome que não traz informação própria: sem
+ * código, e sem complemento ou com o mesmo complemento do ato com nome. O sem-nome sozinho no
+ * instante fica. Quando os andamentos são de vários processos, o instante precisa levar o processo.
+ */
+export function semRepetidosSemNome<T>(movs: T[], ler: (m: T) => { instante: string; descricao: string; complemento?: string | null; codigo?: number | null }): T[] {
+  const comNome = new Map<string, Set<string>>();
+  for (const m of movs) {
+    const x = ler(m);
+    if (semNomeNoCnj(x.descricao)) continue;
+    if (!comNome.has(x.instante)) comNome.set(x.instante, new Set());
+    comNome.get(x.instante)!.add(complementoOrdenado(x.complemento));
+  }
+  return movs.filter((m) => {
+    const x = ler(m);
+    if (!semNomeNoCnj(x.descricao)) return true;
+    // Sem-nome com código próprio é um ato identificável (só falta o nome na tabela): fica.
+    if (x.codigo != null || /\(código \d+\)/.test(x.descricao)) return true;
+    const gemeos = comNome.get(x.instante);
+    if (!gemeos) return true;
+    const c = complementoOrdenado(x.complemento);
+    return !(c === "" || gemeos.has(c));
+  });
+}
 
 /** Mesma identidade, a partir de um andamento já gravado (não confia no campo `hash` antigo, calculado com o prefixo). */
 export const hashGravado = (m: { data_hora: string; codigo?: number | null; descricao: string; complemento?: string | null }) =>
@@ -67,7 +108,7 @@ type Ato = { descricao: string; complemento?: string | null };
 export function tipoDeAto(ato: Ato): TipoDeAto {
   const d = semPrefixoDeGrau(ato.descricao).trim();
   // Peça que a secretaria expede ou junta: vale o tipo do documento ("Sentença: tipo_de_documento").
-  if (/^(expedi[cç][aã]o de documento|documento)$/i.test(d)) {
+  if (/^(expedi[cç][aã]o de documento|documento)$/i.test(d) || semNomeNoCnj(d)) {
     return /(^|; )(senten[cç]a|ac[oó]rd[aã]o|decis[aã]o|alvar[aá])[^;]*: tipo_de_documento/i.test(ato.complemento ?? "") ? "decisao" : "rotina";
   }
   // Audiência pelo nome da tabela do CNJ ("de Instrução e Julgamento", "Preliminar") ou do jus.br.
@@ -96,8 +137,10 @@ export const DIAS_DECISAO_RELEVANTE = 365;
 const nomeNoResumo = (m: Ato) => {
   const d = semPrefixoDeGrau(m.descricao).trim();
   if (/^de (instru|concilia|julgamento)/i.test(d)) return `Audiência ${d}`;
-  const doc = /^(expedi[cç][aã]o de documento|documento)$/i.test(d) ? (m.complemento ?? "").match(/(?:^|; )([^;:]+): tipo_de_documento/)?.[1] : null;
-  return doc ? `${d} (${doc.trim()})` : d;
+  if (/^preliminar$/i.test(d)) return "Audiência preliminar";
+  const semNome = semNomeNoCnj(d);
+  const doc = semNome || /^(expedi[cç][aã]o de documento|documento)$/i.test(d) ? (m.complemento ?? "").match(/(?:^|; )([^;:]+): tipo_de_documento/)?.[1] : null;
+  return doc ? `${semNome ? "Documento" : d} (${doc.trim()})` : d;
 };
 
 /**

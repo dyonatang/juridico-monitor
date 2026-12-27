@@ -18,7 +18,7 @@ import { getApps, initializeApp, cert, applicationDefault, type App } from "fire
 import { getFirestore, type Firestore, type Query, type DocumentSnapshot } from "firebase-admin/firestore";
 import type { Alerta, Arquivo, DocumentoMonitorado, Movimentacao, Prazo, Processo, Publicacao } from "./types";
 import { diasEntre, mesmaDescricao, somarDias, type PrazoLido } from "./prazos";
-import { hashGravado } from "./movimento";
+import { hashGravado, semRepetidosSemNome } from "./movimento";
 import { hojeEmBrasilia } from "./format";
 
 let app: App | null = null;
@@ -307,6 +307,9 @@ export async function excluir(col: Colecao, id: string) {
 }
 
 // ---------------------------------------------------------- Movimentações
+/** Tira o sem-nome repetido (ver movimento.ts) de uma lista que pode misturar processos. */
+const semRepetidosDeUmProcesso = <T extends Pick<Movimentacao, "processo_id" | "data_hora" | "descricao" | "complemento" | "codigo">>(movs: T[]): T[] =>
+  semRepetidosSemNome(movs, (m) => ({ instante: `${m.processo_id}|${m.data_hora}`, descricao: m.descricao, complemento: m.complemento, codigo: m.codigo }));
 export async function listarMovimentacoes(processoId: string, limite?: number): Promise<Movimentacao[]> {
   const todas = await lembrar(`movs:${processoId}`, () => all<Movimentacao>(fs().collection("movimentacoes").where("processo_id", "==", processoId)));
   // Esconde duplicatas antigas (gravadas antes da correção do prefixo de grau): fica a 1ª gravada.
@@ -318,13 +321,20 @@ export async function listarMovimentacoes(processoId: string, limite?: number): 
     vistas.add(k);
     return true;
   });
-  r.sort((a, b) => b.data_hora.localeCompare(a.data_hora));
-  return limite ? r.slice(0, limite) : r;
+  // E o andamento sem nome que repete um com nome do mesmo instante (ver movimento.ts).
+  const limpos = semRepetidosDeUmProcesso(r);
+  limpos.sort((a, b) => b.data_hora.localeCompare(a.data_hora));
+  return limite ? limpos.slice(0, limite) : limpos;
 }
 /** Identidades dos andamentos já gravados, recalculadas pelo conteúdo (ver movimento.ts). */
 export async function hashesDoProcesso(processoId: string): Promise<Set<string>> {
-  const r = await fs().collection("movimentacoes").where("processo_id", "==", processoId).select("data_hora", "codigo", "descricao", "complemento").get();
-  return new Set(r.docs.map((d) => hashGravado(d.data() as Movimentacao)));
+  return (await andamentosConhecidos(processoId)).hashes;
+}
+/** O que já está gravado do processo: as identidades e o mínimo de cada andamento para reconhecer repetição. */
+export async function andamentosConhecidos(processoId: string): Promise<{ hashes: Set<string>; movs: Pick<Movimentacao, "data_hora" | "codigo" | "descricao" | "complemento" | "fonte">[] }> {
+  const r = await fs().collection("movimentacoes").where("processo_id", "==", processoId).select("data_hora", "codigo", "descricao", "complemento", "fonte").get();
+  const movs = r.docs.map((d) => d.data() as Movimentacao);
+  return { hashes: new Set(movs.map(hashGravado)), movs };
 }
 /**
  * Andamentos copiados à mão do jus.br (fonte "jusbr"). O texto do jus.br é diferente do DataJud
@@ -371,7 +381,8 @@ export async function inserirMovimentacoes(
 /** Andamentos gravados desde `desdeISO` que ainda não têm explicação (v2.0). Sem memória. */
 export async function movimentacoesSemExplicacao(desdeISO: string): Promise<Movimentacao[]> {
   const r = await all<Movimentacao>(fs().collection("movimentacoes").where("created_at", ">=", desdeISO).orderBy("created_at", "desc").limit(500));
-  return r.filter((m) => !m.explicado_em);
+  // Não gasta explicação com o sem-nome que a tela esconde por repetir um ato com nome.
+  return semRepetidosDeUmProcesso(r).filter((m) => !m.explicado_em);
 }
 /** Grava as explicações nos andamentos e repete o texto nos alertas desses andamentos. */
 export async function salvarExplicacoes(itens: { id: string; explicacao: string; o_que_fazer: string | null; importancia: "alta" | "media" | "baixa" }[]) {
@@ -426,18 +437,18 @@ export function movimentacoesComAtoDesde(desdeISO: string): Promise<Movimentacao
     const todas = await all<Movimentacao>(fs().collection("movimentacoes").where("data_hora", ">=", desde));
     todas.sort((a, b) => (a.created_at ?? "").localeCompare(b.created_at ?? ""));
     const vistas = new Set<string>();
-    return todas.filter((m) => {
+    return semRepetidosDeUmProcesso(todas.filter((m) => {
       const k = `${m.processo_id}|${hashGravado(m)}`;
       if (vistas.has(k)) return false;
       vistas.add(k);
       return true;
-    });
+    }));
   });
 }
 export function movimentacoesRecentes(desdeISO: string, limite = 300): Promise<Movimentacao[]> {
   const desde = desdeISO.slice(0, 16); // arredonda ao minuto para a memória ser reaproveitada (inclui até 1 min a mais)
-  return lembrar(`recentes:${desde}:${limite}`, () =>
-    all<Movimentacao>(fs().collection("movimentacoes").where("created_at", ">=", desde).orderBy("created_at", "desc").limit(limite)),
+  return lembrar(`recentes:${desde}:${limite}`, async () =>
+    semRepetidosDeUmProcesso(await all<Movimentacao>(fs().collection("movimentacoes").where("created_at", ">=", desde).orderBy("created_at", "desc").limit(limite))),
   );
 }
 

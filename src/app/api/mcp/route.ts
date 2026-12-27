@@ -1,3 +1,4 @@
+import { linhaDoAndamento } from "@/lib/andamento-texto";
 import { createMcpHandler, withMcpAuth } from "mcp-handler";
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -84,7 +85,7 @@ const handler = createMcpHandler(
           if (!cache.has(m.processo_id)) cache.set(m.processo_id, await store.getProcesso(m.processo_id));
           const p = cache.get(m.processo_id);
           const vinculo = p?.documento_id ? nomes.get(p.documento_id) : null;
-          linhas.push(`• ${fmtDataHora(m.data_hora)} — ${p?.descricao ?? p?.numero_formatado} (${p?.numero_formatado}${vinculo ? ", " + vinculo : ""})\n  ${m.descricao}${m.complemento ? ` — ${m.complemento}` : ""}`);
+          linhas.push(`• ${fmtDataHora(m.data_hora)} — ${p?.descricao ?? p?.numero_formatado} (${p?.numero_formatado}${vinculo ? ", " + vinculo : ""})\n  ${linhaDoAndamento(m)}`);
         }
         return texto(`${movs.length} andamento(s) nos últimos ${dias} dias:\n\n${linhas.join("\n\n")}`);
       },

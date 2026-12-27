@@ -59,6 +59,9 @@ for (const d of [
 eq("decisão: expedição de documento do tipo Sentença", tipo("Expedição de documento", "Sentença: tipo_de_documento"), "decisao");
 eq("decisão: documento do tipo Acórdão", tipo("[G2] Documento", "Acórdão: tipo_de_documento"), "decisao");
 eq("decisão: expedição de alvará", tipo("Expedição de documento", "Alvará: tipo_de_documento"), "decisao");
+eq("decisão: andamento sem nome cujo documento é Sentença", tipo("[G1] Andamento sem descrição no CNJ (consulte o jus.br)", "Sentença: tipo_de_documento"), "decisao");
+eq("rotina: andamento sem nome cujo documento é Certidão", tipo("Andamento sem descrição no CNJ (consulte o jus.br)", "Certidão: tipo_de_documento"), "rotina");
+eq("sem nome com Sentença é citado no resumo como documento", resumoDeHistorico([{ data_hora: "2026-09-01T14:00:00.000Z", descricao: "Andamento sem descrição no CNJ (consulte o jus.br)", complemento: "Sentença: tipo_de_documento" }], "datajud", AGORA).mensagem.includes("01/09/2026 Documento (Sentença)"), true);
 for (const d of [
   "de Conciliação", "[JE] de Instrução e Julgamento", "Preliminar", "Audiência Una designada para 09/10/2023 12:30", "Expedida/certificada a intimação eletrônica",
   "Expedição de mandado - citação.", "Juntada de Certidão de intimação", "Definitivo", "Baixa Definitiva", "Desarquivamento", "Inclusão em pauta", "Publicado pauta de julgamentos em 28/08/2026",

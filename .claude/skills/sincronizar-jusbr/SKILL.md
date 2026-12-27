@@ -177,8 +177,8 @@ Para cada processo, compare a "Data Último Movimento" do jus.br com o
    - `store.getProcesso(numero)` — se não achar, o numero_cnj está errado, confira os
      dígitos (é fácil errar um dígito ao contar manualmente).
    - `store.hashesDoProcesso(processo.id)` pra saber quais já existem.
-   - Gera hash de cada movimento com a MESMA função do `src/lib/sync.ts`:
-     `sha256("${dataHora}|${codigo??""}|${descricao}|${complemento??""}")`, usando
+   - Gera hash de cada movimento com a função `hashMov` de `src/lib/movimento.ts` (importe a
+     função; não copie a fórmula, ela já mudou duas vezes), usando
      `dataHora = "${data}T12:00:00.000Z"` (meio-dia UTC como convenção neutra pra
      movimentos sem horário exato — o jus.br não mostra horário na lista).
    - `store.inserirMovimentacoes(...)` só com os que não existem ainda (dedup automático

@@ -10,6 +10,7 @@
  * ("Juntada de Petição", "Conclusos para despacho"), não o conteúdo da peça — então a IA
  * explica o tipo de ato e diz quando o conteúdo não está disponível, sem inventar.
  */
+import { linhaDoAndamento } from "./andamento-texto";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
@@ -88,7 +89,7 @@ export async function nossoLado() {
   const docs = await store.listarDocumentos();
   return docs.map((d) => d.apelido ? `${d.apelido} (${d.nome})` : d.nome).join("; ");
 }
-export const linhaMov = (m: Movimentacao) => `${fmtDataHora(m.data_hora)} — ${m.descricao}${m.complemento ? ` (${m.complemento})` : ""}`;
+export const linhaMov = (m: Movimentacao) => `${fmtDataHora(m.data_hora)} — ${linhaDoAndamento(m)}`;
 
 /** Explica os andamentos indicados de UM processo (uma chamada) e grava o resultado. */
 export async function explicarAndamentos(processo: Processo, novos: Movimentacao[]): Promise<number> {

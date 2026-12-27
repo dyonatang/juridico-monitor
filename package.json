@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "teste:prazos": "npx tsx scripts/teste-prazos.mts",
-    "teste:alertas": "npx tsx scripts/teste-alertas.mts"
+    "teste:alertas": "npx tsx scripts/teste-alertas.mts",
+    "teste:andamento": "npx tsx scripts/teste-andamento.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.120.0",

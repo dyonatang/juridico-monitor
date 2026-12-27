@@ -1,3 +1,4 @@
+import { DESCRICAO_SEM_NOME, complementoOrdenado } from "../movimento";
 import { somenteDigitos, tribunalDoCnj } from "@/lib/format";
 import type { ProcessoProvider, ProcessoRemoto, MovimentacaoRemota } from "./types";
 import { fetchCnj } from "../cnj-fetch";
@@ -74,8 +75,7 @@ type DataJudResposta = { timed_out?: boolean; _shards?: { failed?: number }; hit
 
 const resultadoParcial = (json: DataJudResposta) => !!json.timed_out || (json._shards?.failed ?? 0) > 0;
 
-/** Descrição dada a um movimento que o CNJ publica sem nome (ver montarRemoto). */
-export const DESCRICAO_SEM_NOME = "Andamento sem descrição no CNJ (consulte o jus.br)";
+export { DESCRICAO_SEM_NOME };
 
 /** Junta os "hits" de um mesmo processo (o DataJud retorna um por instância/grau) num ProcessoRemoto. */
 function montarRemoto(alias: string, digits: string, hits: DataJudHit[]): ProcessoRemoto {
@@ -95,7 +95,7 @@ function montarRemoto(alias: string, digits: string, hits: DataJudHit[]): Proces
       const complemento =
         m.complementosTabelados?.map((c) => [c.nome, c.descricao].filter(Boolean).join(": ")).join("; ") ||
         null;
-      const key = `${m.dataHora}|${m.codigo ?? ""}|${nome}|${complemento ?? ""}`;
+      const key = `${m.dataHora}|${m.codigo ?? ""}|${nome}|${complementoOrdenado(complemento)}`;
       if (!movs.has(key)) {
         movs.set(key, {
           dataHora: m.dataHora,

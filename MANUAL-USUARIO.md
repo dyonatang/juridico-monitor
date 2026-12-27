@@ -60,6 +60,14 @@ Botões disponíveis (perfil administrador):
 
 Cadastrar um processo novo: informe o número CNJ (formato `0000000-00.0000.0.00.0000`) — o sistema busca sozinho tribunal, classe e movimentações na fonte gratuita.
 
+### Texto dos andamentos (versão 2.10)
+
+A base do CNJ manda os andamentos em formato de sistema, por exemplo "Petição (outras): tipo_de_peticao" ou "de Instrução" com "Juiz(a): dirigida_por; designada: situacao_da_audiencia". A tela agora mostra em texto corrido: "Petição", "Audiência de Instrução: designada, dirigida por Juiz(a)", "Conclusão: para despacho". Só a exibição mudou; o que está gravado continua igual ao que o CNJ mandou.
+
+Quando o CNJ manda o andamento sem nome mas com o tipo (por exemplo, o tipo da petição), a tela mostra o nome deduzido ("Petição", "Conclusão") com o aviso *nome deduzido pelo tipo, o CNJ não informou*. Vale conferir no jus.br se for importante.
+
+Também deixaram de aparecer em dobro o andamento que o CNJ mandou duas vezes com as mesmas informações em outra ordem, e o "Andamento sem descrição no CNJ" sem código que caía no mesmo instante de um andamento com nome (era o mesmo ato repetido). Nada foi apagado do banco: a repetição só deixa de ser mostrada e de gerar aviso.
+
 ## Importar PDF
 
 Envie um ou mais PDFs (petições, citações, decisões, contratos). O sistema:

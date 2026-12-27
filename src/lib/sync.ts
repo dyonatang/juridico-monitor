@@ -4,7 +4,8 @@ import { datajud, provedorDeProcesso, type ProcessoRemoto } from "./providers";
 import { DataJudChaveRecusada, PAGINA_CHAVE_CNJ, type ResultadoLote } from "./providers/datajud";
 import type { Processo } from "./types";
 import { notificarPendentes } from "./notify";
-import { TITULO_HISTORICO, hashMov, resumoDeHistorico, separarPorIdade } from "./movimento";
+import { TITULO_HISTORICO, hashMov, resumoDeHistorico, semRepetidosSemNome, separarPorIdade } from "./movimento";
+import { linhaDoAndamento } from "./andamento-texto";
 import { explicarPendentes } from "./explicador";
 
 /** Garante que o processo exista. Se for novo e "descoberto", gera alerta de novo processo. */
@@ -88,9 +89,18 @@ export async function aplicarRemoto(processo: Processo, remoto: ProcessoRemoto, 
   set("valor_causa", remoto.valorCausa);
   set("situacao", remoto.situacao);
 
-  const conhecidos = await store.hashesDoProcesso(processo.id);
+  const { hashes: conhecidos, movs: gravados } = await store.andamentosConhecidos(processo.id);
   const primeiraCarga = conhecidos.size === 0;
-  const novas = remoto.movimentacoes.map((m) => ({ ...m, hash: hashMov(m) })).filter((m) => !conhecidos.has(m.hash));
+  const ineditasPeloHash = remoto.movimentacoes.map((m) => ({ ...m, hash: hashMov(m) })).filter((m) => !conhecidos.has(m.hash));
+  // Não grava o andamento sem nome que repete um ato com nome do mesmo instante, já gravado ou
+  // chegando agora (ver semRepetidosSemNome): ele viraria andamento e alerta em duplicidade.
+  // As cópias do jus.br ficam de fora da comparação: elas têm reconciliação própria, por dia, logo abaixo.
+  type Visto = { instante: string; descricao: string; complemento?: string | null; codigo?: number | null; nova?: (typeof ineditasPeloHash)[number] };
+  const vistos: Visto[] = [
+    ...gravados.filter((g) => g.fonte !== "jusbr").map((g) => ({ instante: g.data_hora, descricao: g.descricao, complemento: g.complemento, codigo: g.codigo })),
+    ...ineditasPeloHash.map((n) => ({ instante: n.dataHora, descricao: n.descricao, complemento: n.complemento, codigo: n.codigo, nova: n })),
+  ];
+  const novas = semRepetidosSemNome(vistos, (v) => v).flatMap((v) => (v.nova ? [v.nova] : []));
 
   // Dias já copiados à mão do jus.br: o andamento do DataJud desses dias é o MESMO ato com outro
   // texto. Entra no lugar da cópia (que sai) e não vira alerta — senão cada cópia vira duplicata.
@@ -122,7 +132,7 @@ export async function aplicarRemoto(processo: Processo, remoto: ProcessoRemoto, 
         documento_id: null,
         movimentacao_id: ultima?.id ?? null,
         titulo: `Processo carregado: ${rotulo}`,
-        mensagem: `${inseridas.length} movimentações importadas. Última: ${ultima ? `${fmtDataHora(ultima.data_hora)} — ${ultima.descricao}` : "—"}`,
+        mensagem: `${inseridas.length} movimentações importadas. Última: ${ultima ? `${fmtDataHora(ultima.data_hora)} — ${linhaDoAndamento(ultima)}` : "—"}`,
       },
     ]);
   } else {
@@ -133,7 +143,7 @@ export async function aplicarRemoto(processo: Processo, remoto: ProcessoRemoto, 
       documento_id: null,
       movimentacao_id: m.id,
       titulo: `Novo andamento: ${rotulo}`,
-      mensagem: `${fmtDataHora(m.data_hora)} — ${m.descricao}${m.complemento ? ` (${m.complemento})` : ""}`,
+      mensagem: `${fmtDataHora(m.data_hora)} — ${linhaDoAndamento(m)}`,
     }));
     if (antigos.length) {
       // Sem movimentacao_id: o resumo fala de vários atos, e a explicação de um só deles

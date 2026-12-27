@@ -1,3 +1,4 @@
+import { textoAndamento } from "@/lib/andamento-texto";
 import { notFound } from "next/navigation";
 import { after } from "next/server";
 import * as store from "@/lib/store";
@@ -310,16 +311,20 @@ export default async function ProcessoDetalhe({ params }: { params: Promise<{ id
             </div>
           )}
           <ol className="timeline">
-            {movs.map((m) => (
+            {movs.map((m) => {
+              const t = textoAndamento(m);
+              return (
               <li key={m.id} className={m.importancia ? `imp-${m.importancia}` : undefined}>
                 <div className="d">{fmtDataHora(m.data_hora)}{m.codigo ? ` · cód. ${m.codigo}` : ""} · {m.fonte}</div>
-                <b>{m.descricao}</b>{" "}
+                <b>{t.titulo}</b>{" "}
                 {m.importancia && <Pill tone={IMPORTANCIA[m.importancia].tom}>{IMPORTANCIA[m.importancia].rotulo}</Pill>}
-                {m.complemento && <div className="sub">{m.complemento}</div>}
+                {t.detalhe && <div className="sub">{t.detalhe}</div>}
+                {t.nota && <div className="sub"><i>{t.nota}.</i></div>}
                 {m.explicacao && <div className="explica">{m.explicacao}</div>}
                 {m.o_que_fazer && <div className="explica fazer">➜ {m.o_que_fazer}</div>}
               </li>
-            ))}
+              );
+            })}
           </ol>
         </div>
       </Card>

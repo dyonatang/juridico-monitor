@@ -10,6 +10,7 @@ import { ultimoRelatorio } from "@/lib/relatorio";
 import { usuarioAtual } from "@/lib/usuarios";
 import type { Alerta } from "@/lib/types";
 import { ehAlertaDeHistorico } from "@/lib/movimento";
+import { linhaDoAndamento } from "@/lib/andamento-texto";
 
 export const dynamic = "force-dynamic";
 
@@ -245,7 +246,7 @@ export default async function Painel() {
       href: `/processos/${p.id}`,
       titulo: p.descricao ?? p.classe ?? p.numero_formatado,
       numero: p.numero_formatado,
-      texto: m.explicacao ?? `${m.descricao}${m.complemento ? ` — ${m.complemento}` : ""}`,
+      texto: m.explicacao ?? linhaDoAndamento(m),
       fazer: m.o_que_fazer ?? null,
       etiqueta: null,
       tom: "ok",
