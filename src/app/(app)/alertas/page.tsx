@@ -1,6 +1,7 @@
 import Link from "next/link";
 import * as store from "@/lib/store";
 import { fmtDataHora } from "@/lib/format";
+import { ehAlertaDeHistorico } from "@/lib/movimento";
 import { Card, Pill, SubmitButton } from "@/components/ui";
 import { ItemLink } from "@/components/row-link";
 import { marcarLidoAction } from "@/app/actions";
@@ -32,8 +33,8 @@ export default async function Alertas({ searchParams }: { searchParams: Promise<
                 <>
                   <span className="stripe" />
                   <div>
-                    <Pill tone={a.lido ? "neutral" : a.tipo === "erro" ? "bad" : a.tipo === "novo_processo" ? "warn" : a.tipo === "documento_importado" || a.tipo === "publicacao" ? "accent" : "ok"}>
-                      {a.lido ? "lido" : a.tipo === "nova_movimentacao" ? "andamento" : a.tipo === "novo_processo" ? "processo novo" : a.tipo === "documento_importado" ? "documento" : a.tipo === "publicacao" ? "publicação" : "erro"}
+                    <Pill tone={a.lido ? "neutral" : a.tipo === "erro" ? "bad" : a.tipo === "novo_processo" ? "warn" : a.tipo === "documento_importado" || a.tipo === "publicacao" ? "accent" : ehAlertaDeHistorico(a) ? "neutral" : "ok"}>
+                      {a.lido ? "lido" : ehAlertaDeHistorico(a) ? "histórico" : a.tipo === "nova_movimentacao" ? "andamento" : a.tipo === "novo_processo" ? "processo novo" : a.tipo === "documento_importado" ? "documento" : a.tipo === "publicacao" ? "publicação" : "erro"}
                     </Pill>{" "}
                     {a.processo_id ? <Link href={`/processos/${a.processo_id}`} className="t link">{a.titulo}</Link> : <span className="t">{a.titulo}</span>}
                     <div className="m">{a.mensagem}</div>

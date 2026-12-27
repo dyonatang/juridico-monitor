@@ -9,6 +9,7 @@ import { vinculos } from "@/lib/painel-dados";
 import { ultimoRelatorio } from "@/lib/relatorio";
 import { usuarioAtual } from "@/lib/usuarios";
 import type { Alerta } from "@/lib/types";
+import { ehAlertaDeHistorico } from "@/lib/movimento";
 
 export const dynamic = "force-dynamic";
 
@@ -255,7 +256,9 @@ export default async function Painel() {
   }
   // Alertas não lidos que não aparecem acima (publicação, processo novo, erro, ou ato mais antigo).
   for (const a of alertas) {
-    if (a.processo_id && porProc.has(a.processo_id)) continue;
+    // O resumo de histórico que cita ato com cara de decisão aparece mesmo com andamento recente no processo.
+    const historico = ehAlertaDeHistorico(a);
+    if (a.processo_id && porProc.has(a.processo_id) && !(historico && a.importancia !== "baixa")) continue;
     const p = a.processo_id ? porId.get(a.processo_id) : null;
     mudancas.push({
       chave: `a:${a.id}`,
@@ -265,8 +268,8 @@ export default async function Painel() {
       numero: p?.numero_formatado ?? null,
       texto: a.explicacao ?? a.mensagem,
       fazer: a.o_que_fazer ?? null,
-      etiqueta: ROTULO_ALERTA[a.tipo],
-      tom: a.tipo === "erro" ? "bad" : a.tipo === "novo_processo" ? "warn" : a.tipo === "nova_movimentacao" ? "ok" : "accent",
+      etiqueta: historico ? "histórico" : ROTULO_ALERTA[a.tipo],
+      tom: historico ? "accent" : a.tipo === "erro" ? "bad" : a.tipo === "novo_processo" ? "warn" : a.tipo === "nova_movimentacao" ? "ok" : "accent",
       naoLido: true,
       outros: 0,
       cor: null,

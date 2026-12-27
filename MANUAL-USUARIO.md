@@ -74,6 +74,16 @@ Se o documento pedir alguma providência (prazo, comparecimento), isso aparece d
 
 Lista tudo que o sistema achou de novo: movimentação nova, processo novo descoberto, documento importado, ou erro numa consulta. Marque como lido individualmente ou tudo de uma vez.
 
+### Andamento antigo não vira um alerta cada um (versão 2.9)
+
+Às vezes a base do CNJ entrega de uma vez anos de histórico de um processo. Antes, cada andamento virava um alerta (chegaram a ser 138 de uma vez). Agora:
+
+- **Andamento com até 60 dias** vira alerta próprio, como sempre.
+- **Andamento com mais de 60 dias** entra em um único alerta com a etiqueta **histórico**, que diz quantos são e de que período. Se entre eles houver algo com cara de decisão (sentença, liminar, resultado de recurso, homologação, extinção, penhora), o alerta cita pelo nome e pela data. Audiências e intimações antigas são só contadas. Quando a decisão tem até um ano, o alerta aparece também no painel.
+- **Exceção:** andamento de 60 a 120 dias que seja mais novo que tudo o que o sistema já tinha do processo ainda vira alerta próprio. É o caso de a consulta ter ficado parada do nosso lado.
+
+O andamento em si é sempre gravado e aparece na linha do tempo do processo. O que mudou é só quantos avisos ele gera. Sentenças e intimações também chegam pelo Diário Oficial, que não passa por esse corte.
+
 ## Usuários (só administrador)
 
 Cria, bloqueia/desbloqueia, exclui usuários e redefine senhas. Sempre precisa existir pelo menos um administrador ativo.

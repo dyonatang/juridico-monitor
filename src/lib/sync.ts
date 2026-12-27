@@ -4,7 +4,7 @@ import { datajud, provedorDeProcesso, type ProcessoRemoto } from "./providers";
 import { DataJudChaveRecusada, PAGINA_CHAVE_CNJ, type ResultadoLote } from "./providers/datajud";
 import type { Processo } from "./types";
 import { notificarPendentes } from "./notify";
-import { hashMov } from "./movimento";
+import { TITULO_HISTORICO, hashMov, resumoDeHistorico, separarPorIdade } from "./movimento";
 import { explicarPendentes } from "./explicador";
 
 /** Garante que o processo exista. Se for novo e "descoberto", gera alerta de novo processo. */
@@ -67,7 +67,10 @@ export async function upsertProcessoRemoto(
 
 /**
  * Aplica capa + movimentações ao processo. Retorna quantas movimentações eram inéditas.
- * Na primeira carga gera só um alerta-resumo (não um por movimentação).
+ * Na primeira carga gera só um alerta-resumo (não um por movimentação). Depois dela (v2.9), só o
+ * andamento recente vira alerta próprio; o que chega com mais de DIAS_ALERTA_ANDAMENTO dias é
+ * histórico e entra em UM alerta-resumo, que cita os atos com cara de decisão (ver movimento.ts). Antes, cada carga de histórico da
+ * base do CNJ em processo que já tinha andamentos virava dezenas de alertas de uma vez.
  */
 export async function aplicarRemoto(processo: Processo, remoto: ProcessoRemoto, fonte: string): Promise<number> {
   const capa: Record<string, unknown> = { ultimo_check: store.agora(), ultimo_erro: null, aviso_fonte: null };
@@ -123,16 +126,21 @@ export async function aplicarRemoto(processo: Processo, remoto: ProcessoRemoto, 
       },
     ]);
   } else {
-    await store.inserirAlertas(
-      ineditas.map((m) => ({
-        tipo: "nova_movimentacao" as const,
-        processo_id: processo.id,
-        documento_id: null,
-        movimentacao_id: m.id,
-        titulo: `Novo andamento: ${rotulo}`,
-        mensagem: `${fmtDataHora(m.data_hora)} — ${m.descricao}${m.complemento ? ` (${m.complemento})` : ""}`,
-      })),
-    );
+    const { recentes, antigos } = separarPorIdade(ineditas, Date.now(), processo.ultima_movimentacao_em);
+    const alertas: Parameters<typeof store.inserirAlertas>[0] = recentes.map((m) => ({
+      tipo: "nova_movimentacao" as const,
+      processo_id: processo.id,
+      documento_id: null,
+      movimentacao_id: m.id,
+      titulo: `Novo andamento: ${rotulo}`,
+      mensagem: `${fmtDataHora(m.data_hora)} — ${m.descricao}${m.complemento ? ` (${m.complemento})` : ""}`,
+    }));
+    if (antigos.length) {
+      // Sem movimentacao_id: o resumo fala de vários atos, e a explicação de um só deles
+      // (salvarExplicacoes copia pelo id) tomaria o lugar do texto do resumo.
+      alertas.push({ tipo: "nova_movimentacao" as const, processo_id: processo.id, documento_id: null, movimentacao_id: null, titulo: `${TITULO_HISTORICO}: ${rotulo}`, ...resumoDeHistorico(antigos, fonte, Date.now()) });
+    }
+    await store.inserirAlertas(alertas);
   }
   return inseridas.length;
 }
