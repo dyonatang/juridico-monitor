@@ -17,6 +17,7 @@ import * as store from "./store";
 import { fmtData, fmtDataHora } from "./format";
 import type { Movimentacao, Processo } from "./types";
 import { FASES, FASE_DESCRICAO } from "./fases";
+import { prazoEmTexto } from "./prazos";
 
 export const iaDisponivel = () => Boolean(process.env.ANTHROPIC_API_KEY);
 export const modelo = () => process.env.ANTHROPIC_MODEL || "claude-fable-5-2";
@@ -176,7 +177,7 @@ export async function gerarFicha(processoId: string): Promise<Ficha> {
     `NOSSO LADO (pessoas e empresas que acompanhamos): ${await nossoLado()}`,
     "DADOS DO PROCESSO",
     capaTexto(p),
-    p.proximos_prazos?.length ? `Prazos/audiências registrados: ${p.proximos_prazos.map((x) => `${fmtData(x.data)} ${x.descricao}`).join("; ")}` : "",
+    p.proximos_prazos?.length ? `Prazos/audiências registrados: ${p.proximos_prazos.map(prazoEmTexto).join("; ")}` : "",
     p.pontos_controvertidos?.length ? `Pontos controvertidos registrados: ${p.pontos_controvertidos.map((x) => `${x.texto} [${x.status}]`).join("; ")}` : "",
     "",
     "PEÇAS LIDAS (PDFs importados e resumidos — é a única fonte com CONTEÚDO de decisões e petições)",

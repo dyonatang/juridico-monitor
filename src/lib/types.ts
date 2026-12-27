@@ -30,6 +30,15 @@ export type Prazo = {
   data: string; // AAAA-MM-DD
   descricao: string; // ex.: "Audiência una — comparecer com preposto"
   created_at: string;
+  /** v2.8: "publicacao" = criado pelo sistema a partir de uma publicação do Diário lida pela IA (ver lib/prazos.ts). */
+  origem?: "manual" | "publicacao";
+  /** v2.8: true = a data foi CALCULADA pelo sistema e ainda não foi confirmada por ninguém. */
+  estimado?: boolean;
+  /** v2.8: como a data foi obtida, em uma frase, para mostrar na tela. */
+  base?: string | null;
+  publicacao_id?: string | null;
+  /** v2.8: quando foi marcado como cumprido/resolvido; cumprido sai do painel. */
+  cumprido_em?: string | null;
 };
 
 export type Processo = {
@@ -169,6 +178,10 @@ export type Publicacao = {
   explicacao?: string | null;
   o_que_fazer?: string | null;
   prazo?: string | null; // como o texto da IA descreve o prazo; null se não houver
+  /** v2.8: os prazos em forma de dados, já conferidos (lib/prazos.ts). É daqui que nascem os prazos do processo. */
+  prazos_lidos?: import("./prazos").PrazoLido[] | null;
+  /** v2.8: quando os prazos_lidos foram anotados no processo. Vazio = ainda falta (ou o processo está inativo). */
+  prazos_anotados_em?: string | null;
   importancia?: "alta" | "media" | "baixa" | null;
   explicado_em?: string | null;
   created_at: string;

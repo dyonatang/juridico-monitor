@@ -18,7 +18,8 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import * as store from "./store";
-import { fmtData, formatarCnj, somenteDigitos, validarCnj } from "./format";
+import { fmtData, formatarCnj, hojeEmBrasilia, somenteDigitos, validarCnj } from "./format";
+import { normalizarPrazoLido, pareceCriminal, prazosDaPublicacao, somarDias, temCarnavalPorLei, type PrazoLido } from "./prazos";
 import { BASE, capaTexto, chamar, iaDisponivel, nossoLado } from "./explicador";
 import type { Processo, Publicacao } from "./types";
 import { fetchCnj } from "./cnj-fetch";
@@ -204,6 +205,8 @@ export type ResultadoPublicacoes = {
   pausado: boolean;
   /** v2.6: processos não cadastrados achados pelo nome de uma empresa (viraram alerta). */
   candidatos: number;
+  /** v2.8: prazos anotados nos processos nesta passada (estimativas a partir das publicações). */
+  prazos?: number;
 };
 
 /**
@@ -329,6 +332,10 @@ export async function sincronizarPublicacoes(opts: { orcamentoMs?: number } = {}
   const ex = await explicarPublicacoesPendentes(prazoFinal + 40_000).catch((e) => ({ explicadas: 0, erros: [`Explicação das publicações: ${msg(e)}`] }));
   r.explicadas = ex.explicadas;
   r.erros.push(...ex.erros);
+  // Fora do bloco da IA de propósito: a anotação usa o que já está guardado, e roda mesmo se a IA falhar.
+  const pz = await anotarPrazosPendentes().catch((e) => ({ anotados: 0, erros: [`Prazos: ${msg(e)}`] }));
+  r.prazos = pz.anotados;
+  r.erros.push(...pz.erros);
   await store.fs().collection("djen_log").add({ em: store.agora(), ...r }).catch(() => undefined);
   return r;
 }
@@ -343,6 +350,21 @@ const PublicacoesSchema = z.object({
       o_que_fazer: z.string().nullable().describe("providência concreta para o nosso lado; null quando o ato não exige nada de nós"),
       prazo: z.string().nullable().describe("o prazo que o PRÓPRIO TEXTO fixa e para quem (ex.: '15 dias para o réu contestar'); null se o texto não fixa prazo"),
       importancia: z.enum(["alta", "media", "baixa"]).describe("alta = decisão/sentença, prazo ou providência para o nosso lado, audiência, bloqueio; media = despacho que mexe no processo mas não exige nada de nós; baixa = certidão ou rotina"),
+      prazos: z
+        .array(
+          z.object({
+            para: z.string().describe("um destes valores, exatamente: nosso_lado | outra_parte | ambos | indefinido. Quem tem de cumprir ou comparecer. 'ambos' = prazo comum ou ato para as duas partes (ex.: audiência). 'indefinido' = o texto não permite saber"),
+            o_que: z.string().describe("o que tem de ser feito ou o que vai acontecer, curto e sem data (ex.: 'apresentar o rol de testemunhas', 'audiência de instrução presencial')"),
+            tipo: z.string().describe("um destes valores, exatamente: prazo_em_dias | data_marcada. 'prazo_em_dias' = o texto dá uma quantidade de DIAS (prazo em horas não entra na lista); 'data_marcada' = o texto traz o dia certo (audiência, sessão de julgamento, perícia, leilão, vencimento)"),
+            dias: z.number().int().nullable().describe("quantidade de dias, só para 'prazo_em_dias'; senão null"),
+            contagem: z.string().nullable().describe("uteis | corridos; null para 'data_marcada'. 'corridos' quando o texto disser dias corridos OU quando for prazo para pagar ou cumprir obrigação (acordo, parcela, condenação, multa); 'uteis' nos prazos para praticar ato no processo (manifestar, contestar, recorrer, juntar documento)"),
+            inicio: z.string().describe("um destes valores, exatamente: intimacao | outro_evento. 'intimacao' = o prazo corre a partir desta publicação/intimação; 'outro_evento' = depende de algo que ainda vai acontecer, o texto não define o início, ou o prazo já começou antes desta publicação (ex.: 'após a contestação', 'depois da audiência', 'do trânsito em julgado', decisão proferida em audiência com as partes já intimadas)"),
+            data: z.string().nullable().describe("AAAA-MM-DD, só para 'data_marcada' e só se o dia, o mês e o ano estiverem no texto; senão null"),
+            hora: z.string().nullable().describe("HH:MM, se o texto trouxer o horário; senão null"),
+            fonte: z.string().describe("um destes valores, exatamente: texto | lei. 'texto' = o prazo ou a data está escrito na publicação; 'lei' = prazo que a lei dá e a publicação não escreve (só nos casos permitidos nas regras)"),
+          }),
+        )
+        .describe("cada prazo ou data que o texto fixa, em forma de dados, mais o prazo da lei nos casos permitidos; lista vazia se não houver. Não calcule datas."),
     }),
   ),
 });
@@ -351,7 +373,73 @@ const SISTEMA_PUBLICACOES = `${BASE}
 Diferente dos andamentos, aqui você recebe o TEXTO do ato publicado no Diário de Justiça — então explique o conteúdo de verdade.
 - Diga a quem o ato se dirige (autor, réu, interessado, perito) e se isso atinge o nosso lado. Se o ato manda outra parte fazer algo, diga que não exige nada de nós.
 - Prazo: só o que o texto fixar. Não calcule datas-limite (prazos processuais contam em dias úteis a partir da intimação e dependem de quem foi intimado).
-- A data do Diário é a da publicação; o ato em si pode ser mais antigo (ex.: despacho de agosto publicado em novembro) — quando isso aparecer no texto, mencione.`;
+- Lista "prazos": repita ali, em forma de dados, cada prazo ou data que você citou em "prazo", um item por prazo, com fonte "texto". O sistema calcula a data depois, por regra fixa, e mostra como estimativa. Não coloque data que você mesmo calculou.
+- Prazo da lei (fonte "lei"), única exceção ao "só o que o texto fixar": quando a publicação for sentença, acórdão ou decisão que julga CONTRA o nosso lado, no todo ou em parte, inclua na lista o prazo que a lei dá ao nosso lado para recorrer, mesmo sem estar escrito, com "para" = "nosso_lado", "inicio" = "intimacao" e "o_que" dizendo qual recurso (ex.: "recorrer da sentença (recurso inominado)"). Use o prazo do rito deste processo: juizado especial cível, 10 dias; procedimento comum cível (apelação ou agravo de instrumento), 15 dias; Justiça do Trabalho (recurso ordinário, agravo de petição), 8 dias. Se o rito ou o recurso cabível não estiver claro nos dados, não inclua. Não use fonte "lei" em nenhum outro caso (nem contestação, nem prazo da outra parte), e não repita esse prazo no campo "prazo".
+- Não entram na lista "prazos": prazo dado em horas; qualquer prazo em dias de processo criminal, de ato infracional, de falência ou de recuperação judicial (a contagem é outra; cite só no campo "prazo"). Data marcada (audiência, sessão) entra em qualquer tipo de processo.
+- Se o texto mostrar que a decisão foi proferida em audiência, ou que as partes já saíram intimadas, o prazo começou antes desta publicação: use "inicio" = "outro_evento".
+- A data informada é a de disponibilização no Diário; o ato em si pode ser mais antigo (ex.: despacho de agosto publicado em novembro) — quando isso aparecer no texto, mencione.`;
+
+export type PublicacaoExplicada = z.infer<typeof PublicacoesSchema>["itens"][number];
+/** Uma chamada à IA para até 6 publicações de UM processo. Não grava nada. */
+export async function explicarLote(proc: Processo, pubs: Publicacao[], lado: string): Promise<PublicacaoExplicada[]> {
+  const lista = [...pubs].sort((a, b) => b.data_disponibilizacao.localeCompare(a.data_disponibilizacao)).slice(0, 6);
+  const ids = new Set(lista.map((x) => x.id));
+  const usuario = [
+    `NOSSO LADO (pessoas e empresas que acompanhamos): ${lado}`,
+    "",
+    "DADOS DO PROCESSO",
+    capaTexto(proc),
+    "",
+    "PUBLICAÇÕES A EXPLICAR (texto do Diário de Justiça Eletrônico Nacional)",
+    ...lista.map((x) => `[id=${x.id}] ${fmtData(x.data_disponibilizacao)} — ${x.tipo_documento || x.tipo_comunicacao || "Comunicação"}${x.orgao ? ` · ${x.orgao}` : ""}\n${x.texto.slice(0, 6000)}`),
+    "",
+    "Explique cada publicação (um item por id).",
+  ].join("\n");
+  const resp = await chamar({ schema: PublicacoesSchema, system: SISTEMA_PUBLICACOES, usuario, effort: "medium", maxTokens: 8000 });
+  return resp.itens.filter((x) => ids.has(x.id));
+}
+
+/** Quantos dias depois de vencido um prazo calculado ainda vale ser anotado (carga de publicações antigas). */
+const DIAS_PRAZO_VENCIDO = 15;
+/**
+ * v2.8 — anota nos processos os prazos lidos nas publicações (`prazos_lidos`), com a data
+ * calculada pelo sistema (ver lib/prazos.ts). Parte sempre do que está GUARDADO na publicação, e
+ * só marca `prazos_anotados_em` depois de gravar no processo: falha no meio é refeita na próxima
+ * passada. Publicação de processo inativo fica esperando (se ele voltar a ser ativo, entra).
+ */
+export async function anotarPrazosPendentes(): Promise<{ anotados: number; erros: string[] }> {
+  const erros: string[] = [];
+  let anotados = 0;
+  const pendentes = await store.publicacoesComPrazoPendente(diaBr(DIAS_EXPLICAR));
+  const porProcesso = new Map<string, Publicacao[]>();
+  for (const p of pendentes) porProcesso.set(p.processo_id, [...(porProcesso.get(p.processo_id) ?? []), p]);
+  const corte = somarDias(hojeEmBrasilia(), -DIAS_PRAZO_VENCIDO);
+  for (const [processoId, pubs] of porProcesso) {
+    try {
+      const proc = await store.getProcesso(processoId, { fresco: true });
+      if (proc && !proc.ativo) continue;
+      if (proc) {
+        const opts = { carnaval: temCarnavalPorLei(proc.numero_cnj), criminal: pareceCriminal(proc) };
+        const novos = pubs.flatMap((pub) => prazosDaPublicacao(pub, pub.prazos_lidos ?? [], store.agora(), opts)).filter((z) => z.data >= corte);
+        anotados += (await store.adicionarPrazosAutomaticos(proc.id, novos)).length;
+      }
+      await store.marcarPrazosAnotados(pubs.map((x) => x.id)); // processo excluído: marca para não ficar tentando
+    } catch (e) {
+      erros.push(`Prazos ${processoId}: ${msg(e)}`);
+    }
+  }
+  return { anotados, erros };
+}
+
+/** O que vai para o banco: a explicação e os prazos já conferidos (valor fora da lista não derruba a explicação). */
+export const paraGravar = (i: PublicacaoExplicada) => ({
+  id: i.id,
+  explicacao: i.explicacao,
+  o_que_fazer: i.o_que_fazer,
+  prazo: i.prazo,
+  importancia: i.importancia,
+  prazos_lidos: (i.prazos ?? []).map(normalizarPrazoLido).filter((x): x is PrazoLido => x !== null),
+});
 
 /** Explica publicações recentes ainda sem explicação, um processo por chamada. */
 export async function explicarPublicacoesPendentes(prazoFinal: number, maxProcessos = 8): Promise<{ explicadas: number; erros: string[] }> {
@@ -367,22 +455,8 @@ export async function explicarPublicacoesPendentes(prazoFinal: number, maxProces
     try {
       const proc = await store.getProcesso(processoId);
       if (!proc) continue;
-      const lista = pubs.sort((a, b) => b.data_disponibilizacao.localeCompare(a.data_disponibilizacao)).slice(0, 6);
-      const ids = new Set(lista.map((x) => x.id));
-      const usuario = [
-        `NOSSO LADO (pessoas e empresas que acompanhamos): ${lado}`,
-        "",
-        "DADOS DO PROCESSO",
-        capaTexto(proc),
-        "",
-        "PUBLICAÇÕES A EXPLICAR (texto do Diário de Justiça Eletrônico Nacional)",
-        ...lista.map((x) => `[id=${x.id}] ${fmtData(x.data_disponibilizacao)} — ${x.tipo_documento || x.tipo_comunicacao || "Comunicação"}${x.orgao ? ` · ${x.orgao}` : ""}\n${x.texto.slice(0, 6000)}`),
-        "",
-        "Explique cada publicação (um item por id).",
-      ].join("\n");
-      const resp = await chamar({ schema: PublicacoesSchema, system: SISTEMA_PUBLICACOES, usuario, effort: "medium", maxTokens: 8000 });
-      const validos = resp.itens.filter((x) => ids.has(x.id));
-      await store.salvarExplicacoesPublicacoes(validos);
+      const validos = await explicarLote(proc, pubs, lado);
+      await store.salvarExplicacoesPublicacoes(validos.map(paraGravar));
       explicadas += validos.length;
     } catch (e) {
       erros.push(`Explicação ${processoId}: ${msg(e)}`);

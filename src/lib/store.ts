@@ -16,7 +16,8 @@
 import { readFileSync } from "node:fs";
 import { getApps, initializeApp, cert, applicationDefault, type App } from "firebase-admin/app";
 import { getFirestore, type Firestore, type Query, type DocumentSnapshot } from "firebase-admin/firestore";
-import type { Alerta, Arquivo, DocumentoMonitorado, Movimentacao, Processo, Publicacao } from "./types";
+import type { Alerta, Arquivo, DocumentoMonitorado, Movimentacao, Prazo, Processo, Publicacao } from "./types";
+import { diasEntre, mesmaDescricao, somarDias, type PrazoLido } from "./prazos";
 import { hashGravado } from "./movimento";
 import { hojeEmBrasilia } from "./format";
 
@@ -199,19 +200,75 @@ export async function criarProcesso(data: Omit<Processo, "id" | "created_at" | "
     return p;
   });
 }
-export type PrazoComProcesso = { prazo: Processo["proximos_prazos"] extends (infer T)[] | null ? T : never; processo: Processo };
-/** Prazos/audiências futuros de todos os processos ativos, ordenados por data (mais próximo primeiro). */
-export async function listarProximosPrazos(limite = 10): Promise<PrazoComProcesso[]> {
+export type PrazoComProcesso = { prazo: Prazo; processo: Processo };
+/**
+ * Prazos/audiências em aberto de todos os processos ativos, ordenados por data (mais próximo
+ * primeiro). Cumprido não entra. `diasVencidos` traz também os que já passaram há até N dias e
+ * ninguém marcou como cumprido (o painel mostra à parte, para não sumirem sem ninguém ver).
+ */
+export async function listarProximosPrazos(limite = 10, diasVencidos = 0): Promise<PrazoComProcesso[]> {
   const processos = await listarProcessos({ apenasAtivos: true });
   const hoje = hojeEmBrasilia(); // não agora().slice(0,10): em UTC, das 21h às 24h já seria "amanhã"
+  const desde = diasVencidos > 0 ? somarDias(hoje, -diasVencidos) : hoje;
   const todos: PrazoComProcesso[] = [];
   for (const processo of processos) {
     for (const prazo of processo.proximos_prazos ?? []) {
-      if (prazo.data >= hoje) todos.push({ prazo, processo });
+      if (prazo.data >= desde && !prazo.cumprido_em) todos.push({ prazo, processo });
     }
   }
   todos.sort((a, b) => a.prazo.data.localeCompare(b.prazo.data));
   return todos.slice(0, limite);
+}
+/**
+ * v2.8 — altera a lista de prazos de um processo dentro de uma transação: o robô e o usuário podem
+ * mexer na mesma lista ao mesmo tempo, e ler-alterar-gravar sem transação faria um apagar o que o
+ * outro acabou de gravar. `f` recebe a lista atual e devolve a nova (ou null para não gravar);
+ * pode ser chamada mais de uma vez, então não pode ter efeito fora dela.
+ */
+export async function alterarPrazos(processoId: string, f: (atuais: Prazo[]) => Prazo[] | null): Promise<boolean> {
+  return gravando(() =>
+    fs().runTransaction(async (tx) => {
+      const ref = fs().collection("processos").doc(processoId);
+      const d = await tx.get(ref);
+      if (!d.exists) return false;
+      const novos = f((d.get("proximos_prazos") as Prazo[] | null) ?? []);
+      if (!novos) return false;
+      tx.update(ref, { proximos_prazos: novos });
+      return true;
+    }),
+  );
+}
+/** Dois prazos automáticos com a mesma descrição e datas até este tanto de dias de distância são o mesmo ato publicado duas vezes. */
+const DIAS_MESMO_ATO = 10;
+/**
+ * v2.8 — acrescenta prazos criados pelo sistema a um processo. Não duplica: pula o prazo cujo id
+ * já existe (a mesma publicação lida de novo) e o que repete um prazo automático de mesma
+ * descrição e data igual ou anterior próxima (a mesma intimação sai mais de uma vez no Diário, e
+ * vale a primeira). Prazo anotado à mão NÃO bloqueia: duas obrigações diferentes podem cair no
+ * mesmo dia, e perder um prazo é pior do que mostrar um repetido. Devolve os que entraram.
+ */
+export async function adicionarPrazosAutomaticos(processoId: string, novos: Prazo[]): Promise<Prazo[]> {
+  if (!novos.length) return [];
+  const emOrdem = [...novos].sort((a, b) => a.data.localeCompare(b.data)); // o mais cedo primeiro: é ele que fica
+  let entram: Prazo[] = [];
+  await alterarPrazos(processoId, (atuais) => {
+    entram = [];
+    let lista = [...atuais];
+    for (const n of emOrdem) {
+      if (lista.some((x) => x.id === n.id)) continue;
+      // O mesmo ato publicado de novo: automático, ainda em aberto, mesma descrição, data próxima.
+      // Prazo já cumprido não conta (uma intimação reiterada depois de cumprida é obrigação nova).
+      const gemeos = lista.filter((x) => x.origem === "publicacao" && !x.cumprido_em && diasEntre(x.data, n.data) <= DIAS_MESMO_ATO && mesmaDescricao(x.descricao, n.descricao));
+      if (gemeos.some((x) => x.data <= n.data)) continue; // já existe um igual ou mais cedo: vale ele
+      // Todos os gêmeos são mais tarde: o novo (mais cedo) fica no lugar dos que ainda são só estimativa.
+      const saem = new Set(gemeos.filter((x) => x.estimado).map((x) => x.id));
+      if (saem.size) lista = lista.filter((x) => !saem.has(x.id));
+      lista.push(n);
+      entram.push(n);
+    }
+    return entram.length ? lista : null;
+  });
+  return entram;
 }
 export async function contarProcessosAtivos() {
   return (await fs().collection("processos").where("ativo", "==", true).count().get()).data().count;
@@ -411,15 +468,33 @@ export async function publicacoesSemExplicacao(desdeDia: string): Promise<Public
   const r = await all<Publicacao>(fs().collection("publicacoes").where("data_disponibilizacao", ">=", desdeDia));
   return r.filter((p) => !p.explicado_em);
 }
+/** v2.8 — publicações com prazo lido pela IA que ainda não virou prazo no processo. */
+export async function publicacoesComPrazoPendente(desdeDia: string): Promise<Publicacao[]> {
+  const r = await all<Publicacao>(fs().collection("publicacoes").where("data_disponibilizacao", ">=", desdeDia));
+  return r.filter((p) => p.prazos_lidos?.length && !p.prazos_anotados_em);
+}
+export async function marcarPrazosAnotados(ids: string[]) {
+  if (!ids.length) return;
+  return gravando(async () => {
+    const db = fs();
+    const ts = agora();
+    for (let k = 0; k < ids.length; k += 400) {
+      const batch = db.batch();
+      for (const id of ids.slice(k, k + 400)) batch.update(db.collection("publicacoes").doc(id), { prazos_anotados_em: ts });
+      await batch.commit();
+    }
+  });
+}
 /** Grava a explicação na publicação e repete nos alertas dela. */
-export async function salvarExplicacoesPublicacoes(itens: { id: string; explicacao: string; o_que_fazer: string | null; prazo: string | null; importancia: "alta" | "media" | "baixa" }[]) {
+export async function salvarExplicacoesPublicacoes(itens: { id: string; explicacao: string; o_que_fazer: string | null; prazo: string | null; importancia: "alta" | "media" | "baixa"; prazos_lidos?: PrazoLido[] }[]) {
   if (!itens.length) return;
   return gravando(async () => {
     const db = fs();
     const ts = agora();
     const batch = db.batch();
     for (const i of itens) {
-      batch.update(db.collection("publicacoes").doc(i.id), { explicacao: i.explicacao, o_que_fazer: i.o_que_fazer, prazo: i.prazo, importancia: i.importancia, explicado_em: ts });
+      // prazos_lidos vai na MESMA gravação da explicação: se a anotação no processo falhar depois, a lista fica guardada e a próxima passada tenta de novo.
+      batch.update(db.collection("publicacoes").doc(i.id), { explicacao: i.explicacao, o_que_fazer: i.o_que_fazer, prazo: i.prazo, importancia: i.importancia, explicado_em: ts, prazos_lidos: i.prazos_lidos ?? [], prazos_anotados_em: null });
     }
     for (let k = 0; k < itens.length; k += 30) {
       const fatia = itens.slice(k, k + 30);

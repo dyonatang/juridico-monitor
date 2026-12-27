@@ -13,6 +13,8 @@ import type { Papel, PontoControvertido, Prazo } from "@/lib/types";
 import { apagarArquivo, salvarArquivo } from "@/lib/storage";
 import { iaDisponivel } from "@/lib/explicador";
 import { criarTarefa } from "@/lib/tarefas";
+import { diaValido } from "@/lib/prazos";
+import { fmtData, hojeEmBrasilia } from "@/lib/format";
 import type { ResultadoProcessoImportado } from "@/lib/types";
 
 /** `tarefa`: id de uma tarefa em segundo plano que a tela acompanha (ver lib/tarefas.ts). */
@@ -126,12 +128,9 @@ export async function adicionarPrazoAction(id: string, fd: FormData) {
   const eu = await exigirAdmin();
   const data = str(fd, "data").trim();
   const descricao = str(fd, "descricao").trim();
-  if (!data || !descricao) return;
-  const p = await store.getProcesso(id, { fresco: true });
-  if (!p) return;
-  const prazo: Prazo = { id: store.novoId("processos"), data, descricao, created_at: store.agora() };
-  const prazos = [...(p.proximos_prazos ?? []), prazo];
-  await store.atualizar("processos", id, { proximos_prazos: prazos });
+  if (!diaValido(data) || !descricao) return;
+  const prazo: Prazo = { id: store.novoId("processos"), data, descricao, created_at: store.agora(), origem: "manual" };
+  if (!(await store.alterarPrazos(id, (atuais) => [...atuais, prazo]))) return;
   await registrarAuditoria("editou_processo", { tipo: "processo", id, rotulo: "adicionou prazo" }, eu.login);
   revalidatePath(`/processos/${id}`);
   tudo();
@@ -139,11 +138,45 @@ export async function adicionarPrazoAction(id: string, fd: FormData) {
 
 export async function excluirPrazoAction(id: string, prazoId: string) {
   const eu = await exigirAdmin();
-  const p = await store.getProcesso(id, { fresco: true });
-  if (!p?.proximos_prazos) return;
-  const prazos = p.proximos_prazos.filter((pr) => pr.id !== prazoId);
-  await store.atualizar("processos", id, { proximos_prazos: prazos });
+  if (!(await store.alterarPrazos(id, (atuais) => (atuais.some((pr) => pr.id === prazoId) ? atuais.filter((pr) => pr.id !== prazoId) : null)))) return;
   await registrarAuditoria("editou_processo", { tipo: "processo", id, rotulo: "excluiu prazo" }, eu.login);
+  revalidatePath(`/processos/${id}`);
+  tudo();
+}
+
+/** v2.8 — marca um prazo como cumprido/resolvido (sai do painel) ou reabre. */
+export async function marcarPrazoCumpridoAction(id: string, prazoId: string, cumprido: boolean) {
+  const eu = await exigirAdmin();
+  const quando = store.agora();
+  const mudou = await store.alterarPrazos(id, (atuais) =>
+    atuais.some((pr) => pr.id === prazoId) ? atuais.map((pr) => (pr.id === prazoId ? { ...pr, cumprido_em: cumprido ? quando : null } : pr)) : null,
+  );
+  if (!mudou) return;
+  await registrarAuditoria("editou_processo", { tipo: "processo", id, rotulo: cumprido ? "marcou prazo como cumprido" : "reabriu prazo" }, eu.login);
+  revalidatePath(`/processos/${id}`);
+  tudo();
+}
+
+/**
+ * v2.8 — o usuário conferiu com o advogado a data que o sistema calculou: deixa de ser "estimado".
+ * O formulário traz a data (já preenchida com a estimativa) para ele corrigir se o advogado deu outra.
+ */
+export async function confirmarPrazoAction(id: string, prazoId: string, fd: FormData) {
+  const eu = await exigirAdmin();
+  const informada = str(fd, "data").trim();
+  const hoje = fmtData(hojeEmBrasilia());
+  const mudou = await store.alterarPrazos(id, (atuais) =>
+    atuais.some((pr) => pr.id === prazoId && pr.estimado)
+      ? atuais.map((pr) => {
+          if (pr.id !== prazoId) return pr;
+          const data = diaValido(informada) ? informada : pr.data;
+          const base = data === pr.data ? `Data calculada pelo sistema e confirmada por ${eu.nome} em ${hoje}.` : `Data informada por ${eu.nome} em ${hoje} (o sistema tinha estimado ${fmtData(pr.data)}).`;
+          return { ...pr, data, estimado: false, base };
+        })
+      : null,
+  );
+  if (!mudou) return;
+  await registrarAuditoria("editou_processo", { tipo: "processo", id, rotulo: "confirmou a data de um prazo estimado" }, eu.login);
   revalidatePath(`/processos/${id}`);
   tudo();
 }

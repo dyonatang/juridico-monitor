@@ -19,7 +19,7 @@ Existem dois perfis de usuário:
 Mostra só o que pede atenção, nesta ordem:
 - **Fontes** em uma linha ("Fontes em dia · Diário há 6h · jus.br há 2 dias"). Clique em "detalhes" para ver cada fonte; o quadro já abre sozinho se um robô parar.
 - **Três números**: alertas para ler, prazos e audiências anotados, processos ativos.
-- **Prazos e audiências**: os próximos, por data, com quantos dias faltam.
+- **Prazos e audiências**: os próximos, por data, com quantos dias faltam. O que passou da data e não foi marcado como cumprido fica no topo, em vermelho, por 15 dias. O selo **estimado** quer dizer que a data foi calculada pelo sistema (veja "Prazos automáticos" abaixo).
 - **O que mudou nos últimos 7 dias**: uma linha por processo com novidade, em linguagem simples e com o que fazer. Entram os atos da semana e os atos de até 14 dias que só chegaram ao sistema na semana (por exemplo, depois de uma conferência no jus.br).
 - **Por empresa**: quantos processos ativos cada uma tem e se há alerta para ler.
 
@@ -39,6 +39,19 @@ Clique num item pra ver todos os processos daquela pessoa/empresa.
 Cada processo tem uma "capa" (tribunal, classe, partes, valor da causa, situação) e, sempre que possível, um quadro **"Como está"** — o resumo em linguagem simples do andamento atual e do que falta acontecer.
 
 Também tem uma seção de **Risco e provisão**: uma classificação (Provável / Possível / Remoto, nos termos contábeis do CPC 25) e um valor provisionado, que o administrador pode preencher pra acompanhar a exposição financeira do grupo.
+
+### Prazos automáticos (versão 2.8)
+
+Quando sai uma publicação no Diário com prazo para o nosso lado (ou para as duas partes), o sistema anota o prazo sozinho na página do processo e no painel. Funciona assim:
+- A IA lê a publicação e diz quantos dias são e para quem. A **data** é calculada pelo sistema por regra fixa: dias úteis a partir da publicação, com os feriados nacionais e a suspensão de 20/12 a 20/01.
+- Prazo para **pagar ou cumprir obrigação** (parcela de acordo, condenação) é contado em dias corridos, sem recesso.
+- Quando a publicação é uma sentença ou decisão contra o nosso lado, o sistema anota também o prazo de recurso da lei (10 dias no juizado, 15 no cível, 8 no trabalhista), mesmo sem estar escrito no texto. Para embargos de declaração o prazo é menor: 5 dias úteis.
+- Toda data calculada aparece com o selo **estimado**. **Confirme sempre com o advogado.** O sistema não conhece feriado local nem prazo em dobro (nesses casos a data real é depois da estimada). O ponto de atenção é o contrário: **se o advogado foi intimado antes, pelo sistema do tribunal ou em audiência, o prazo começou antes** do que o Diário indica, e a data real pode ser um ou dois dias antes da estimada.
+- Audiência, perícia ou sessão com dia marcado no texto entra com o selo **do Diário**, sem cálculo.
+- Não entram: prazo que é só da outra parte, prazo que começa em outro evento (por exemplo, "15 dias depois da contestação"), prazo em horas e prazo em dias de processo criminal.
+- O sistema só vê o que sai no Diário. Citação que chega pelo Domicílio Judicial Eletrônico ou intimação pessoal não aparece aqui.
+
+Na página do processo, cada prazo tem os botões: **Confirmar data** (tira o selo "estimado"; se o advogado deu outra data, corrija no campo ao lado antes de clicar), **Cumprido** (risca o prazo e tira do painel; dá para reabrir) e **Excluir**.
 
 Botões disponíveis (perfil administrador):
 - **Consultar agora**: força uma nova checagem na fonte gratuita (DataJud).

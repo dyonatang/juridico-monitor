@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { after } from "next/server";
 import * as store from "@/lib/store";
-import { fmtData, fmtDataHora } from "@/lib/format";
+import { fmtData, fmtDataHora, hojeEmBrasilia } from "@/lib/format";
 import { ActionForm, BackLink, Card, Input, Pill, Select, SubmitButton } from "@/components/ui";
 import {
   adicionarPontoControvertidoAction,
@@ -12,6 +12,8 @@ import {
   excluirAction,
   excluirPontoControvertidoAction,
   excluirPrazoAction,
+  marcarPrazoCumpridoAction,
+  confirmarPrazoAction,
   sincronizarProcessoAction,
   gerarFichaAction,
   explicarRecentesAction,
@@ -54,6 +56,10 @@ export default async function ProcessoDetalhe({ params }: { params: Promise<{ id
   // O login vai pronto: dentro de after() a página não pode mais ler cookies.
   after(() => registrarAuditoria("visualizou_processo", { tipo: "processo", id: p.id, rotulo: p.numero_formatado }, eu?.login ?? "sistema"));
   const doc = docs.find((d) => d.id === p.documento_id);
+  const hojeISO = hojeEmBrasilia();
+  const porData = [...(p.proximos_prazos ?? [])].sort((a, b) => a.data.localeCompare(b.data));
+  const prazosAbertos = porData.filter((x) => !x.cumprido_em);
+  const prazosCumpridos = porData.filter((x) => x.cumprido_em);
 
   const campos: [string, React.ReactNode][] = [
     ["Tribunal", p.tribunal?.toUpperCase()],
@@ -116,22 +122,39 @@ export default async function ProcessoDetalhe({ params }: { params: Promise<{ id
 
       <FichaDoCaso id={id} p={p} />
 
-      <Card title="Próximos prazos" hint={p.proximos_prazos?.length ? String(p.proximos_prazos.length) : undefined}>
+      <Card title="Prazos e audiências" hint={prazosAbertos.length ? `${prazosAbertos.length} em aberto` : undefined}>
         <div className="card-b">
-          {(!p.proximos_prazos || p.proximos_prazos.length === 0) && <p className="empty">Nenhum prazo ou audiência registrado.</p>}
+          {(!p.proximos_prazos || p.proximos_prazos.length === 0) && (
+            <p className="empty">Nenhum prazo ou audiência registrado. O sistema anota aqui os que saem no Diário, como estimativa.</p>
+          )}
           {p.proximos_prazos && p.proximos_prazos.length > 0 && (
-            <ul className="plain-list">
-              {[...p.proximos_prazos]
-                .sort((a, b) => a.data.localeCompare(b.data))
-                .map((pr) => (
-                  <li key={pr.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "6px 0", borderBottom: "1px solid var(--line)" }}>
-                    <span className="mono sub" style={{ flexShrink: 0 }}>{fmtData(pr.data)}</span>
-                    <span style={{ flex: 1 }}>{pr.descricao}</span>
+            <ul className="plain-list prazos-lista">
+              {/* em aberto primeiro (por data); cumpridos no fim, riscados */}
+              {[...prazosAbertos, ...prazosCumpridos].map((pr) => (
+                <li key={pr.id} className={pr.cumprido_em ? "cumprido" : undefined}>
+                  <span className="mono sub quando">{fmtData(pr.data)}</span>
+                  <div className="oque">
+                    <span className="txt">{pr.descricao}</span>{" "}
+                    {pr.cumprido_em ? <Pill tone="ok">cumprido</Pill> : pr.estimado ? <Pill tone="warn">estimado</Pill> : pr.origem === "publicacao" ? <Pill>do Diário</Pill> : null}
+                    {!pr.cumprido_em && pr.data < hojeISO && <>{" "}<Pill tone="bad">passou da data</Pill></>}
+                    {pr.base && !pr.cumprido_em && <div className="hint">{pr.base}</div>}
+                  </div>
+                  <div className="botoes">
+                    {!pr.cumprido_em && pr.estimado && (
+                      <form action={confirmarPrazoAction.bind(null, id, pr.id)} className="confirma">
+                        <input type="date" name="data" defaultValue={pr.data} required aria-label="Data confirmada com o advogado" title="Se o advogado deu outra data, corrija aqui antes de confirmar" />
+                        <SubmitButton tone="sm">Confirmar data</SubmitButton>
+                      </form>
+                    )}
+                    <form action={marcarPrazoCumpridoAction.bind(null, id, pr.id, !pr.cumprido_em)}>
+                      <SubmitButton tone="sm">{pr.cumprido_em ? "Reabrir" : "Cumprido"}</SubmitButton>
+                    </form>
                     <form action={excluirPrazoAction.bind(null, id, pr.id)}>
                       <SubmitButton tone="sm-danger">Excluir</SubmitButton>
                     </form>
-                  </li>
-                ))}
+                  </div>
+                </li>
+              ))}
             </ul>
           )}
         </div>

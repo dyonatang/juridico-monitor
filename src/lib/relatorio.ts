@@ -12,6 +12,7 @@ import * as store from "./store";
 import { BASE, capaTexto, chamar, linhaMov, modelo, nossoLado } from "./explicador";
 import { FASES, FASE_DESCRICAO, type Fase } from "./fases";
 import { fmtData } from "./format";
+import { prazoEmTexto } from "./prazos";
 import type { Movimentacao, Processo } from "./types";
 
 const RelatorioSchema = z.object({
@@ -62,7 +63,7 @@ function blocoProcesso(p: Processo, movs: Movimentacao[]) {
     `### id=${p.id}`,
     capaTexto(p),
     p.classificacao_risco && `Risco avaliado pelo usuário: ${p.classificacao_risco}${p.valor_provisionado != null ? ` (provisão R$ ${p.valor_provisionado})` : ""}`,
-    p.proximos_prazos?.length ? `Prazos: ${p.proximos_prazos.map((x) => `${fmtData(x.data)} ${x.descricao}`).join("; ")}` : null,
+    p.proximos_prazos?.length ? `Prazos: ${p.proximos_prazos.map(prazoEmTexto).join("; ")}` : null,
     f && `Ficha do caso (${fmtData(f.gerada_em)}): ${f.situacao_atual}${f.proximo_passo ? ` Próximo passo: ${f.proximo_passo}` : ""}`,
     `Total de andamentos: ${movs.length}; mais recentes:`,
     recentes.length ? recentes.join("\n") : "    (nenhum)",

@@ -144,6 +144,14 @@ const emQuantosDias = (data: string, hojeISO: string) => {
  */
 const JANELA_ATO_DIAS = 14;
 
+/** Prazo que passou da data sem ser marcado como cumprido continua no painel por estes dias. */
+const DIAS_PRAZO_PASSADO = 15;
+
+const haQuantosDias = (data: string, hojeISO: string) => {
+  const n = -emQuantosDias(data, hojeISO).n;
+  return n === 1 ? "passou ontem" : `passou há ${n} dias`;
+};
+
 const ROTULO_ALERTA: Record<Alerta["tipo"], string> = {
   nova_movimentacao: "andamento",
   novo_processo: "processo novo",
@@ -176,7 +184,7 @@ export default async function Painel() {
       store.listarDocumentos(true),
       store.listarAlertas({ apenasNaoLidos: true }),
       store.movimentacoesComAtoDesde(new Date(Date.now() - JANELA_ATO_DIAS * 86400000).toISOString()),
-      store.listarProximosPrazos(50),
+      store.listarProximosPrazos(80, DIAS_PRAZO_PASSADO),
       store.ultimoSyncLog(),
       ultimoRelatorio().catch(() => null),
       usuarioAtual().catch(() => null),
@@ -190,7 +198,11 @@ export default async function Painel() {
       </div>
     );
   }
-  const [processos, docs, alertas, movsJanela, prazos, ultimoLog, relatorio, eu, ultimoDjen, ultimaJusbr] = dados;
+  const [processos, docs, alertas, movsJanela, prazosAbertos, ultimoLog, relatorio, eu, ultimoDjen, ultimaJusbr] = dados;
+  const hojeISO = hojeEmBrasilia();
+  const prazos = prazosAbertos.filter((x) => x.prazo.data >= hojeISO);
+  // Passou da data e ninguém marcou como cumprido: fica à vista, o mais recente primeiro.
+  const passados = prazosAbertos.filter((x) => x.prazo.data < hojeISO).reverse();
   // "Mudou na semana" = ato dos últimos 7 dias OU ato recente que só entrou no sistema nos últimos 7
   // dias (a conferência do jus.br é semanal; só pela data do ato, o que ela traz ficaria de fora).
   // O teto de JANELA_ATO_DIAS barra cargas de histórico e repetições tardias da base do CNJ.
@@ -199,7 +211,6 @@ export default async function Painel() {
   const porId = new Map(processos.map((p) => [p.id, p]));
   const comErro = processos.filter((p) => p.ultimo_erro);
   const novosProc = alertas.filter((a) => a.tipo === "novo_processo").length;
-  const hojeISO = hojeEmBrasilia();
 
   // ---------------------------------------------------------------- por empresa (ordem e cor fixas)
   const { lista: listaVinc, grupoDe, cor: corVinc } = vinculos(docs);
@@ -303,7 +314,8 @@ export default async function Painel() {
           href="#prazos"
           label="Prazos e audiências"
           value={prazos.length}
-          sub={proximo ? `o próximo ${emQuantosDias(proximo.prazo.data, hojeISO).texto} (${fmtData(proximo.prazo.data)})` : "nenhum anotado"}
+          tone={passados.length ? "alert" : undefined}
+          sub={[passados.length ? `${passados.length} passou(aram) da data` : null, proximo ? `o próximo ${emQuantosDias(proximo.prazo.data, hojeISO).texto} (${fmtData(proximo.prazo.data)})` : passados.length ? null : "nenhum anotado"].filter(Boolean).join(" · ")}
         />
         <Stat href="/processos" label="Processos ativos" value={processos.length} sub={`${porProc.size} com novidade na semana`} />
       </div>
@@ -311,8 +323,25 @@ export default async function Painel() {
       <section id="prazos">
         <Card title="Prazos e audiências" hint="os próximos, por data">
           <div className="card-b">
-            {prazos.length === 0 && <p className="empty">Nenhum prazo ou audiência anotado. Eles são anotados na página de cada processo.</p>}
+            {prazos.length === 0 && passados.length === 0 && (
+              <p className="empty">Nenhum prazo ou audiência anotado. O sistema anota os que saem no Diário; os outros você anota na página do processo.</p>
+            )}
             <ul className="feed">
+              {passados.map(({ prazo, processo }) => (
+                <ItemLink key={prazo.id} href={`/processos/${processo.id}`}>
+                  <span className="stripe" style={{ background: "var(--bad)" }} />
+                  <div>
+                    <b>{fmtData(prazo.data)}</b> <Pill tone="bad">{haQuantosDias(prazo.data, hojeISO)}</Pill>{" "}
+                    {prazo.estimado && <><Pill tone="warn">estimado</Pill>{" "}</>}
+                    <span className="t">{processo.descricao ?? processo.numero_formatado}</span>
+                    <div className="m">{prazo.descricao}</div>
+                    <div className="when">
+                      <Link href={`/processos/${processo.id}`} className="link">{processo.numero_formatado}</Link> · já resolveu? Abra o processo e marque como cumprido.
+                    </div>
+                  </div>
+                  <span />
+                </ItemLink>
+              ))}
               {prazos.slice(0, 8).map(({ prazo, processo }) => {
                 const falta = emQuantosDias(prazo.data, hojeISO);
                 return (
@@ -320,9 +349,13 @@ export default async function Painel() {
                     <span className="stripe" style={{ background: falta.n <= 7 ? "var(--warn)" : "var(--accent)" }} />
                     <div>
                       <b>{fmtData(prazo.data)}</b> <Pill tone={falta.n <= 7 ? "warn" : "neutral"}>{falta.texto}</Pill>{" "}
+                      {prazo.estimado && <><Pill tone="warn">estimado</Pill>{" "}</>}
                       <span className="t">{processo.descricao ?? processo.numero_formatado}</span>
                       <div className="m">{prazo.descricao}</div>
-                      <div className="when"><Link href={`/processos/${processo.id}`} className="link">{processo.numero_formatado}</Link></div>
+                      <div className="when">
+                        <Link href={`/processos/${processo.id}`} className="link">{processo.numero_formatado}</Link>
+                        {prazo.estimado && " · data calculada pelo sistema, confirme com o advogado"}
+                      </div>
                     </div>
                     <span />
                   </ItemLink>
