@@ -271,6 +271,32 @@ export default async function Painel() {
     grupos.get(grupoDe(p?.documento_id))!.alertas++;
   }
 
+  // v2.15: a próxima data (prazo ou audiência) e os vencidos sem baixa de cada empresa.
+  // A próxima sai direto dos processos, e não de `prazos`: aquela lista corta em 80 itens da
+  // carteira inteira, e uma empresa com a data mais adiante apareceria como "nenhuma anotada".
+  const proximaPorGrupo = new Map<string, (typeof prazos)[number]>();
+  for (const processo of processos) {
+    const g = grupoDe(processo.documento_id);
+    for (const prazo of processo.proximos_prazos ?? []) {
+      if (prazo.cumprido_em || prazo.data < hojeISO) continue;
+      const atual = proximaPorGrupo.get(g);
+      if (!atual || prazo.data < atual.prazo.data) proximaPorGrupo.set(g, { prazo, processo });
+    }
+  }
+  const vencidosPorGrupo = new Map<string, number>();
+  for (const x of passados) {
+    const g = grupoDe(x.processo.documento_id);
+    vencidosPorGrupo.set(g, (vencidosPorGrupo.get(g) ?? 0) + 1);
+  }
+  /** Encurta sem partir palavra nem emoji; texto ausente vira vazio (dado gravado por fora não derruba o painel). */
+  const curto = (s: string | null | undefined, n = 64) => {
+    const letras = Array.from((s ?? "").replace(/\s+/g, " ").trim());
+    if (letras.length <= n) return letras.join("");
+    const corte = letras.slice(0, n - 1).join("");
+    const espaco = corte.lastIndexOf(" ");
+    return `${(espaco > n - 20 ? corte.slice(0, espaco) : corte).trimEnd()}…`;
+  };
+
   // ---------------------------------------------------------------- o que mudou em 7 dias
   // UMA linha por processo, com o andamento mais recente pela data do ato.
   const porProc = new Map<string, { m: (typeof movs)[number]; total: number }>();
@@ -557,14 +583,35 @@ export default async function Painel() {
       <Card title="Por empresa" actions={<Link href="/processos" className="btn sm">Ver todos os processos</Link>}>
         <div className="tablewrap">
           <table>
-            <thead><tr><th>Empresa</th><th className="right">Processos ativos</th><th>Situação</th></tr></thead>
+            <thead><tr><th>Empresa</th><th className="right">Processos ativos</th><th>Próxima data</th><th>Situação</th></tr></thead>
             <tbody>
               {[...grupos.values()].filter((g) => g.ativos || g.alertas || g.id === "_fam").map((g) => {
+                const proxima = proximaPorGrupo.get(g.id);
+                const vencidos = vencidosPorGrupo.get(g.id) ?? 0;
                 const celulas = (
                   <>
-                    <td><b style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><i style={{ width: 9, height: 9, borderRadius: 3, background: `var(${corVinc.get(g.id)})` }} />{g.nome}</b>{g.id === "_fam" && <div className="sub">{subFam}</div>}</td>
+                    <td>
+                      <b style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><i style={{ width: 9, height: 9, borderRadius: 3, background: `var(${corVinc.get(g.id)})` }} />{g.nome}</b>
+                      {g.id === "_fam" && <div className="sub">{subFam}</div>}
+                      {/* No celular a coluna "Situação" fica fora da tela: o aviso de vencido vem para baixo do nome. */}
+                      {vencidos > 0 && <div className="so-celular"><a href="#resolver"><Pill tone="bad">{vencidos} para resolver</Pill></a></div>}
+                    </td>
                     <td className="right">{g.ativos}</td>
-                    <td>{g.alertas ? <Pill tone="accent">{g.alertas} alerta(s) para ler</Pill> : <Pill>em dia</Pill>}</td>
+                    <td>
+                      {proxima ? (
+                        <>
+                          <Link href={`/processos/${proxima.processo.id}`} className="link" title={proxima.processo.descricao ?? proxima.processo.numero_formatado}><b>{fmtData(proxima.prazo.data)}</b></Link>{" "}
+                          <span className="sub-inline">{emQuantosDias(proxima.prazo.data, hojeISO).texto}</span>
+                          <div className="sub nao-celular">{curto(proxima.prazo.descricao) || "(sem descrição anotada)"}{proxima.prazo.estimado ? " (estimado)" : ""}</div>
+                        </>
+                      ) : (
+                        <span className="sub-inline">nenhuma anotada</span>
+                      )}
+                    </td>
+                    <td>
+                      {vencidos > 0 && <span className="nao-celular"><a href="#resolver"><Pill tone="bad">{vencidos} para resolver</Pill></a>{" "}</span>}
+                      {g.alertas ? <Pill tone="accent">{g.alertas} alerta(s) para ler</Pill> : vencidos > 0 ? null : <Pill>em dia</Pill>}
+                    </td>
                   </>
                 );
                 return g.id !== "_fam" ? <RowLink key={g.id} href={`/documentos/${g.id}`}>{celulas}</RowLink> : <tr key={g.id}>{celulas}</tr>;
