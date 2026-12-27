@@ -28,10 +28,11 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
+  // /api/ingestao saiu desta lista na v2.11 (rota desativada): agora também exige sessão.
   // Ignora APIs com token próprio, internos do Next e os arquivos públicos da pasta public/
   // (listados um a um). Antes era "qualquer endereço com ponto", o que deixava passar sem
   // login endereços como /processos/x.y — as telas tinham segunda trava, mas os botões não.
   matcher: [
-    "/((?!api/mcp|api/cron|api/webhooks|api/ingestao|_next/|favicon\\.png$|favicon\\.ico$|icon\\.svg$|icon-192\\.png$|icon-512\\.png$|icon-512-maskable\\.png$|apple-touch-icon\\.png$|manifest\\.webmanifest$|robots\\.txt$).*)",
+    "/((?!api/mcp|api/cron|api/webhooks|_next/|favicon\\.png$|favicon\\.ico$|icon\\.svg$|icon-192\\.png$|icon-512\\.png$|icon-512-maskable\\.png$|apple-touch-icon\\.png$|manifest\\.webmanifest$|robots\\.txt$).*)",
   ],
 };

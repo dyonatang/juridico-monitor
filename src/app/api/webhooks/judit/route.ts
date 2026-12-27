@@ -4,6 +4,7 @@ import { compararSeguro } from "@/lib/auth";
 import { juditParaRemoto, type JuditLawsuit } from "@/lib/providers/judit";
 import { aplicarRemoto, upsertProcessoRemoto } from "@/lib/sync";
 import { notificarPendentes } from "@/lib/notify";
+import { provedorPremium } from "@/lib/providers";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,9 @@ export async function POST(req: NextRequest) {
   if (!compararSeguro(req.nextUrl.searchParams.get("secret") ?? "", segredo)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  // Sem a Judit configurada como provedor, o webhook não grava nada (igual ao do Escavador).
+  const provider = provedorPremium();
+  if (!provider || provider.nome !== "judit") return NextResponse.json({ error: "provedor judit não configurado" }, { status: 400 });
   const body = await req.json().catch(() => null);
   if (!body) return NextResponse.json({ error: "json inválido" }, { status: 400 });
 

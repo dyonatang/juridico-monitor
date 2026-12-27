@@ -131,7 +131,7 @@ src/lib/repo.ts              cadastros (usados pelo dashboard e pelo MCP)
 src/lib/leitor.ts            motor de leitura de PDF: texto local (pdf-parse) + análise estruturada pelo Claude
 src/lib/importar.ts          importação de PDF: Storage → leitura → vínculo com empresa → cadastro dos processos
 src/lib/jusbr.ts             ingestão do agente jus.br (processos com partes/movimentos + peças em texto)
-src/app/api/ingestao         API do agente (GET alvos · POST processo/documento/status)
+src/app/api/ingestao         API do agente do jus.br — DESATIVADA (v2.11): responde 404; ver o comentário no arquivo
 src/lib/storage.ts           Cloud Storage (PDFs)
 src/lib/auth.ts              sessão por cookie assinado (login)
 src/app/api/cron/sync        sincronização periódica (Cloud Scheduler)

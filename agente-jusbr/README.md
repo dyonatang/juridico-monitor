@@ -1,5 +1,7 @@
 # Agente jus.br
 
+> **Desativado.** O agente foi descartado em 22/08/2026 e, desde a v2.11 (27/12/2026), a rota `/api/ingestao` do sistema responde 404 e o `INGEST_TOKEN` saiu da configuração de produção. Este código fica guardado só como referência. Para religar, veja o comentário no topo de `src/app/api/ingestao/route.ts`.
+
 Robô que entra no **jus.br** (Portal de Serviços do PJe) com o login gov.br do Dyonatan, varre os CPFs/CNPJs cadastrados no Jurídico Monitor, descobre processos novos, atualiza movimentações e **baixa as peças** (decisões, sentenças, petições) para o sistema — que lê com IA, resume e gera alerta. Roda sozinho, todo dia, sem depender de ninguém.
 
 ## Instalação no servidor (Windows ou Linux, Node 20+)

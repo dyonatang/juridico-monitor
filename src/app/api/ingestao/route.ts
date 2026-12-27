@@ -9,7 +9,17 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 /**
- * API usada pelo agente do jus.br (roda no servidor do grupo).
+ * API do agente do jus.br (rodaria no servidor do grupo). DESATIVADA: o agente foi descartado em
+ * 22/08/2026 e a conferência do jus.br passou a ser feita à mão, sem passar por aqui. Desde a
+ * v2.11 a rota responde 404 e o INGEST_TOKEN saiu do apphosting.yaml. Motivo: era uma porta
+ * aberta à internet, guardada só por um token fixo, que lia a lista de CPFs/CNPJs e processos e
+ * gravava processos e documentos, e aceitava chamada de qualquer site (CORS "*").
+ *
+ * Para religar (só se o agente voltar) são três coisas: INGESTAO_ATIVA=1 e INGEST_TOKEN no
+ * apphosting.yaml, e recolocar "api/ingestao" na lista de exceções do matcher em src/proxy.ts
+ * (sem isso o porteiro do login responde 401 antes de chegar aqui).
+ * O CORS aberto não volta: o agente é um programa (Node), não precisa dele.
+ *
  * Autenticação: Authorization: Bearer <INGEST_TOKEN>
  *
  *  GET  /api/ingestao                      → alvos: CPFs/CNPJs ativos, processos ativos e ids de peças já importadas
@@ -18,17 +28,11 @@ export const maxDuration = 300;
  *  POST /api/ingestao  { tipo: "lote",      processos?: [...], documentos?: [...] }   (vários de uma vez)
  *  POST /api/ingestao  { tipo: "status",    mensagem, nivel: "info"|"erro" }          (agente reporta problemas, ex.: sessão expirada)
  */
-/** CORS: permite o carregador rodar de dentro do navegador (página do jus.br → este servidor). */
-const CORS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Authorization, Content-Type",
-  "Access-Control-Allow-Private-Network": "true",
-};
-export async function OPTIONS() {
-  return new NextResponse(null, { status: 204, headers: CORS });
-}
-const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: CORS });
+const json = (body: unknown, status = 200) => NextResponse.json(body, { status });
+
+/** A rota só funciona com a chave ligada E um token configurado; fora disso, GET e POST respondem 404. */
+const ativa = () => process.env.INGESTAO_ATIVA === "1" && !!process.env.INGEST_TOKEN;
+const desativada = () => json({ error: "not found" }, 404);
 
 function autorizado(req: NextRequest) {
   const t = process.env.INGEST_TOKEN;
@@ -38,6 +42,7 @@ function autorizado(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest) {
+  if (!ativa()) return desativada();
   if (!autorizado(req)) return json({ error: "unauthorized" }, 401);
   const [docs, processos, conhecidos] = await Promise.all([store.listarDocumentos(true), store.listarProcessos({ apenasAtivos: true }), idsConhecidos()]);
   return json({
@@ -48,6 +53,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  if (!ativa()) return desativada();
   if (!autorizado(req)) return json({ error: "unauthorized" }, 401);
   const body = await req.json().catch(() => null);
   if (!body?.tipo) return json({ error: "body inválido" }, 400);

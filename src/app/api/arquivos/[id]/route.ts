@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * Entrega o PDF importado. Normalmente já protegido pelo proxy (exige sessão em
- * tudo fora de /api/mcp|cron|webhooks|ingestao), mas essa rota serve documentos
+ * tudo fora de /api/mcp|cron|webhooks), mas essa rota serve documentos
  * potencialmente sensíveis — confere a sessão de novo aqui, em profundidade,
  * pra não depender só do regex do matcher do proxy nunca ficar desatualizado.
  * Usa usuarioAtual(): além da assinatura, confere no banco se o usuário continua ativo e se

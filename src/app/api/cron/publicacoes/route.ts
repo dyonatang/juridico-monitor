@@ -13,8 +13,8 @@ export async function GET(req: NextRequest) {
   const secret = process.env.CRON_SECRET;
   if (!secret) return NextResponse.json({ error: "CRON_SECRET não configurado" }, { status: 503 });
   const auth = req.headers.get("authorization") ?? "";
-  const daUrl = req.nextUrl.searchParams.get("secret") ?? "";
-  const ok = compararSeguro(auth, `Bearer ${secret}`) || compararSeguro(daUrl, secret);
+  // Só pelo cabeçalho: segredo na URL (?secret=) ia parar em log e ninguém chamava assim.
+  const ok = compararSeguro(auth, `Bearer ${secret}`);
   if (!ok) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const resultado = await sincronizarPublicacoes();
