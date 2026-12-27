@@ -11,6 +11,8 @@ import { usuarioAtual } from "@/lib/usuarios";
 import type { Alerta } from "@/lib/types";
 import { ehAlertaDeHistorico } from "@/lib/movimento";
 import { linhaDoAndamento } from "@/lib/andamento-texto";
+import { mensagemParaAdvogado } from "@/lib/mensagem-advogado";
+import { MensagemAdvogado } from "@/components/mensagem-advogado";
 
 export const dynamic = "force-dynamic";
 
@@ -212,6 +214,21 @@ export default async function Painel() {
   const passados = prazosAbertos.filter((x) => x.prazo.data < hojeISO);
   // Só quem pode alterar vê o botão de dar baixa (a ação confere de novo no servidor).
   const podeAlterar = eu?.papel === "admin";
+  // v2.13: texto pronto para copiar e mandar ao advogado, só com o que está gravado.
+  const paraMensagem = (x: (typeof prazosAbertos)[number]) => ({
+    data: x.prazo.data,
+    descricao: x.prazo.descricao,
+    estimado: !!x.prazo.estimado,
+    base: x.prazo.base ?? null,
+    processo: x.processo.descricao,
+    numero: x.processo.numero_formatado,
+  });
+  const textoAdvogado = mensagemParaAdvogado({
+    hojeISO,
+    vencidos: passados.map(paraMensagem),
+    aConfirmar: prazos.filter((x) => x.prazo.estimado).map(paraMensagem),
+  });
+  const blocoMensagem = textoAdvogado ? <MensagemAdvogado texto={textoAdvogado} /> : null;
   // Baixa dada nas últimas 24 horas: fica à vista com "Reabrir", para desfazer um clique errado.
   const umDiaAtras = new Date(Date.now() - 86_400_000).toISOString();
   const recemBaixados = podeAlterar
@@ -388,6 +405,7 @@ export default async function Painel() {
                   ))}
                 </ul>
               )}
+              {passados.length > 0 && blocoMensagem}
             </div>
           </Card>
         </section>
@@ -421,6 +439,7 @@ export default async function Painel() {
               })}
             </ul>
             {prazos.length > 8 && <p className="hint" style={{ marginTop: 8 }}>e mais {prazos.length - 8} prazo(s) adiante.</p>}
+            {passados.length === 0 && blocoMensagem}
           </div>
         </Card>
       </section>

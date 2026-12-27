@@ -527,6 +527,14 @@ td .link, td a.mono, .fase-grupo li a, .passos .det a, .destaque > a, .processo-
 .pill.neutral { white-space: normal; }
 .feed li > div { min-width: 0; overflow-wrap: anywhere; }
 .feed li > .btn, .feed li > form.acao { align-self: start; } /* não estica na altura da linha */
+/* v2.13: "Mensagem para o advogado" — texto pronto para copiar */
+.msg-adv { margin-top: 12px; }
+.msg-adv > summary { list-style: none; display: inline-flex; cursor: pointer; }
+.msg-adv > summary::-webkit-details-marker { display: none; }
+.msg-adv > .hint { margin: 10px 0 6px; }
+.msg-adv textarea { width: 100%; font: inherit; font-size: 13px; line-height: 1.5; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 9px; padding: 10px 12px; resize: vertical; }
+.msg-adv-acoes { margin-top: 8px; display: flex; gap: 10px; align-items: center; justify-content: flex-end; flex-direction: row-reverse; }
+@media (max-width: 700px) { .msg-adv textarea { font-size: 16px; } } /* abaixo de 16px o iPhone dá zoom ao tocar */
 /* v2.12: baixas das últimas 24 h no painel, com "Reabrir" */
 .baixas { list-style: none; margin: 10px 0 0; padding: 0; font-size: 12.5px; color: var(--ink-2); }
 .baixas li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 6px 0; border-top: 1px dashed var(--line); }
